@@ -1,0 +1,304 @@
+// Проверка в Chrome. Используем временный профиль Playwright.
+// Время задаём кадрами вручную, чтобы за секунды проверить игру дольше часа.
+// Запуск и подготовка описаны в docs/testing.md. Файлы игрока не затрагиваются.
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const {pathToFileURL}=require("node:url");
+const path=require("node:path");
+const browserTest=process.env.TEST_CHROME==="1";
+
+test("Пауза, сохранение, помощь автомата и час без ограничения в браузере",{
+  skip:browserTest ? false : "Для запуска с Chrome задайте TEST_CHROME=1"
+},async t=>{
+  const {chromium}=require("playwright");
+  const browser=await chromium.launch({channel:"chrome",headless:true});
+  t.after(()=>browser.close());
+  const p=await browser.newPage({hasTouch:true,viewport:{width:768,height:1024}});
+  const errors=[];
+  p.on("pageerror",err=>errors.push(err.message));
+  // Подменяем только запрос следующего кадра. Шаги модели, таймер,
+  // переключения, статистика и сохранение выполняются самой игрой.
+  await p.addInitScript(()=>{window.requestAnimationFrame=fn=>{window.nextFrame=fn;};});
+  await p.goto(pathToFileURL(path.resolve(__dirname,"../index.html")).href);
+  // Название можно менять в настройках. Проверяем пример, у которого
+  // последняя буква первого слова раньше переносилась на вторую строку.
+  for(const [width,height] of [[1920,1080],[1366,768],[390,844],[768,1024]]){
+    await p.setViewportSize({width,height});
+    assert.ok(await p.evaluate(()=>{
+      const title=$("game-title"), old=title.textContent;
+      title.textContent="(Про)движение города";
+      const word=new Range();
+      word.setStart(title.firstChild,0);
+      word.setEnd(title.firstChild,title.textContent.indexOf(" "));
+      const fits=word.getClientRects().length===1 && title.scrollWidth<=title.clientWidth+1;
+      title.textContent=old;
+      return fits;
+    }),"Название в карточке при ширине "+width);
+  }
+  const click=id=>p.locator("#"+id).dispatchEvent("click");
+  const text=id=>p.locator("#"+id).innerText();
+  const records=()=>p.evaluate(()=>JSON.parse(localStorage.getItem("regulator.results.v1")));
+  async function advance(seconds) {
+    await p.evaluate(n=>{
+      const end=state.ticks+Math.round(n/config.step);
+      // Для длинного прогона пропускаем только рисование промежуточных кадров.
+      const draw=city.draw;
+      city.draw=()=>{};
+      for(let j=0;state.ticks<end && mode==="play" && !modal.open && j<n*5+5;j++){
+        window.nextFrame(last+Math.min(250,((end-state.ticks)*config.step-elapsed+.00001)*1000/speed));
+      }
+      city.draw=draw;
+      city.draw(state);
+    },seconds);
+  }
+  async function startGame(duration) {
+    await click("settings");
+    await p.selectOption("#duration",duration);
+    assert.equal(await p.locator("#difficulty").count(),0);
+    await click("apply");
+    await click("play");
+    await click("speed");
+    await click("speed");
+  }
+  // Авторство и полные условия должны читаться и при запуске без сервера.
+  await click("info");
+  assert.deepEqual(await p.locator("#about > p").allTextContents(),["Zheblienok Mikhail — автор идеи, разработчик и правообладатель игры."]);
+  await p.locator("#terms summary").dispatchEvent("click");
+  const license=require("node:fs").readFileSync(path.resolve(__dirname,"../LICENSE"),"utf8");
+  assert.equal(await text("terms div"),license.trim().replaceAll("\r\n","\n"));
+  await click("close");
+  assert.ok(await p.isVisible("#play"));
+  await startGame("600");
+  assert.equal(await text("pilot"),"Автоуправление");
+  await advance(300);
+  assert.equal((await records())[0].duration,300);
+  await click("pause");
+  assert.match(await text("heading"),/05:00 из 10:00/);
+  assert.equal(await p.locator("#flows table").count(),7);
+  assert.equal(await p.locator(".band").count(),6);
+  assert.equal(await p.locator("#comparison tr:first-child td").count(),4);
+  assert.equal(await p.locator("#queue-lines polyline").count(),3);
+  assert.match(await text("comparison"),/95-й процентиль/);
+  await p.locator("#plot-range").fill("60");
+  assert.equal(await text("plot-time"),"01:00");
+  const saved=(await records())[0];
+  assert.deepEqual(await p.locator("#plot-legend b").allTextContents(),
+    [saved.player,saved.auto,saved.detectors].map(s=>String(s.metrics.queue[60])));
+  assert.equal(await p.locator(".signal-track").count(),6);
+  assert.ok(await p.locator('.signal-track i[data-light="green"] span').count());
+  assert.ok(await p.locator('.signal-track i[data-light="red"] span').count());
+  assert.equal(await p.locator('.signal-track i[data-light="yellow"] span').count(),0);
+  const columns=[saved.player,saved.auto,saved.detectors];
+  for(const key of ["waiting","loss","passed","0","1","2","3","queue"]){
+    await p.selectOption("#plot-metric",key);
+    assert.equal(await text("plot-time"),"01:00");
+    const expected=columns.map(({metrics:m})=>{
+      const data=key==="queue" ? m.queue : m.trends[key] || m.trends.approaches[Number(key)];
+      return data[60].toLocaleString("ru-RU");
+    });
+    assert.deepEqual(await p.locator("#plot-legend b").allTextContents(),expected);
+  }
+  for(const [j,side] of columns.entries()){
+    assert.equal(await text("plot-time"),"01:00");
+    const expected=side.history.map(rows=>rows.findLast(r=>r.start<=60).color);
+    const group=p.locator(".signal-group").nth(j);
+    assert.deepEqual(await group.locator(".signal-status").evaluateAll(nodes=>nodes.map(n=>n.dataset.light)),expected);
+    const lengths=side.history.flat().filter(r=>r.color!=="yellow").map(r=>r.duration.toLocaleString("ru-RU"));
+    assert.deepEqual(await group.locator("i span").allTextContents(),lengths);
+  }
+  await click("plot-zoom");
+  assert.equal(await text("plot-time"),"01:00");
+  assert.equal(await p.locator("#x-ticks span").last().innerText(),"02:00");
+  await p.locator("#plot-range").fill("280");
+  assert.equal(await p.locator("#x-ticks span").last().innerText(),"05:00");
+  assert.equal(await p.locator(".signal-track").count(),6);
+  await click("plot-zoom");
+  assert.equal(await p.locator("#x-ticks span").first().innerText(),"00:00");
+  await p.locator("#plot-legend button").first().dispatchEvent("click");
+  assert.equal(await p.locator("#queue-lines polyline:visible").count(),2);
+  await p.locator("#plot-legend button").first().dispatchEvent("click");
+  await click("vs-detector");
+  assert.match(await text("comparison"),/%/);
+  assert.equal(await text("opponent-label"),"Детекторы");
+  await click("absolute");
+  assert.equal(await text("again"),"Начать заново эту игровую сессию");
+  // На паузе все действия должны быть перед отчётом и в порядке касания.
+  const actions=await p.evaluate(()=>{
+    const box=id=>$(id).getBoundingClientRect();
+    const style=id=>getComputedStyle($(id));
+    return {
+      same:style("discard").backgroundColor===style("save-exit").backgroundColor &&
+        style("discard").textDecorationLine==="none",
+      above:box("discard").top>=box("save-exit").bottom &&
+        box("again").top>=box("discard").bottom && box("again").bottom<=box("results").top,
+      visible:box("again").height>=44 && box("again").bottom<=box("modal").bottom
+    };
+  });
+  assert.deepEqual(actions,{same:true,above:true,visible:true});
+  assert.match(await text("results"),/Автомат по детекторам потока/);
+  assert.match(await text("results"),/Автомат по заданным светофорным циклам/);
+  assert.equal(await p.getAttribute("#verdict","data-result"),"loss");
+  await p.evaluate(()=>window.nextFrame(last+250));
+  assert.equal(await text("time"),"05:00");
+  await click("resume");
+  await click("pilot");
+  await advance(60);
+  await click("horizontal");
+  assert.equal(await p.getAttribute("#pilot","aria-pressed"),"false");
+  await click("pause");
+  await click("save-exit");
+  const list=await records();
+  assert.equal(list.length,1);
+  assert.equal(list[0].duration,360);
+  assert.equal(list[0].assisted,60);
+  assert.notDeepEqual(list[0].auto,list[0].detectors);
+  await p.reload();
+  await click("archive");
+  assert.match(await text("records"),/06:00 из 10:00/);
+  await p.locator("#records button").first().dispatchEvent("click");
+  assert.equal(await p.locator("#queue-lines polyline").count(),3);
+  assert.equal(await text("plot-time"),"06:00");
+  assert.equal(await text("close"),"К истории");
+  assert.ok(await p.evaluate(()=>["replay","close"].every(id=>
+    $(id).getBoundingClientRect().bottom<=$("results").getBoundingClientRect().top &&
+    $(id).classList.contains("secondary"))));
+  await p.fill("#record-name","Утро у парка");
+  await p.evaluate(()=>$("record-form").requestSubmit());
+  list[0].name="Утро у парка";
+  await click("close");
+  assert.match(await text("records"),/Утро у парка/);
+  await p.locator("#records button").first().dispatchEvent("click");
+  await p.evaluate(()=>{rates=[0,0,0,0]; turns=Array(4).fill([25,75]); duration=0;});
+  await click("replay");
+  assert.deepEqual(await p.evaluate(()=>[mode,duration,rates,turns,state.ticks,pilot]),
+    ["play",600,list[0].rates,list[0].turns,0,false]);
+  await advance(2);
+  await click("pause");
+  assert.equal((await records()).length,2);
+  await click("discard");
+  assert.deepEqual(await records(),list);
+  await click("archive");
+  await click("close");
+  await startGame("300");
+  await advance(35);
+  await click("pause");
+  assert.equal((await records()).length,2);
+  await click("discard");
+  assert.ok(await p.isVisible("#settings"));
+  await p.reload();
+  assert.deepEqual(await records(),list);
+  await startGame("0");
+  await click("pilot");
+  await advance(3661);
+  assert.equal(await text("time"),"01:01:01");
+  await click("pause");
+  assert.match(await text("heading"),/Без ограничения/);
+  assert.equal(await p.getAttribute("#detector-verdict","data-result"),"tie");
+  assert.equal(await p.locator("#awards span").count(),0);
+  await click("save-exit");
+  assert.equal((await records())[0].planned,0);
+  const long=(await records())[0].player.metrics;
+  assert.ok(long.queue.length<=1802 && long.interval>1);
+  for(const row of [long.trends.loss,long.trends.passed,long.trends.waiting,...long.trends.approaches])
+    assert.equal(row.length,long.queue.length);
+  assert.ok(long.queue.every((n,i)=>long.trends.approaches.reduce((sum,r)=>sum+r[i],0)===n));
+  await startGame("120");
+  await click("pilot");
+  await click("pause");
+  await click("resume");
+  await advance(120);
+  assert.match(await text("heading"),/Итоги партии/);
+  assert.ok(await p.isVisible("#again"));
+  assert.equal(await text("close"),"На стартовый экран");
+  assert.ok(await p.evaluate(()=>["again","close"].every(id=>
+    $(id).getBoundingClientRect().bottom<=$("results").getBoundingClientRect().top &&
+    $(id).classList.contains("secondary"))));
+  const final=await records();
+  assert.equal(final.length,3);
+  assert.equal(final[0].assisted,120);
+  assert.deepEqual(final[0].detectors,final[0].player);
+  // Разница в 108 пассажиро-секунд выводится крупным зелёным текстом.
+  const win=await p.evaluate(()=>{
+    const r=structuredClone(Records.list[0]);
+    r.auto.delay=r.player.delay+108;
+    displayResult(r);
+    return [$("verdict").textContent,getComputedStyle($("verdict")).color];
+  });
+  assert.deepEqual(win,["Вы сэкономили 1,8 пасс·мин.","rgb(33, 100, 65)"]);
+  // Отдельно проверяем достижения и одновременный выигрыш по числу
+  // пассажиров и проигрыш по потерям времени.
+  await p.evaluate(()=>{
+    const r=structuredClone(Records.list[0]);
+    for(const s of [r.auto,r.detectors]) {
+      s.passengers=r.player.passengers-10;
+      s.queued=r.player.queued+2;
+      s.delay=r.player.delay-60;
+      s.metrics.busDelay=r.player.metrics.busDelay+100;
+      s.walkDelay=r.player.walkDelay+100;
+    }
+    displayResult(r);
+  });
+  assert.match(await text("awards"),/Максимальная пропускная способность/);
+  assert.match(await text("awards"),/Разгрузил перекрёсток/);
+  assert.doesNotMatch(await text("awards"),/Эффективный регулировщик/);
+  assert.equal(await p.getAttribute("#verdict","data-result"),"loss");
+  assert.match(await text("cycle-extra"),/\+10/);
+  await p.evaluate(()=>{
+    const empty=Traffic.report(Traffic.startFrom(Traffic.create([0,0,0,0])));
+    displayResult({id:1,duration:0,rates:[0,0,0,0],player:empty,auto:empty,detectors:empty});
+  });
+  assert.doesNotMatch(await text("results"),/NaN|Infinity|∞/);
+  assert.match(await text("comparison"),/—/);
+  assert.ok(await p.isDisabled("#plot-range"));
+  assert.equal(await p.locator("#awards span").count(),0);
+  // На старте уже прошло три секунды зелёного. При смене точно на финише
+  // длительность нового сигнала равна нулю, в обычной ленте его ещё нет.
+  await p.evaluate(()=>{
+    const base=Traffic.create();
+    for(let i=0;i<3/config.step;i++) Traffic.tick(base);
+    const s=Traffic.startFrom(base);
+    const start=Traffic.report(s);
+    displayResult({id:1,duration:0,rates:config.rates,player:start,auto:start,detectors:start});
+  });
+  assert.match(await p.locator(".signal-status").last().getAttribute("aria-label"),/Зелёный · 3 с/);
+  await p.evaluate(()=>{
+    const base=Traffic.create();
+    for(let i=0;i<3/config.step;i++) Traffic.tick(base);
+    const s=Traffic.startFrom(base);
+    Traffic.select(s,0);
+    for(let i=0;i<2/config.step;i++) Traffic.tick(s);
+    const side=Traffic.report(s);
+    displayResult({id:1,duration:2,rates:config.rates,player:side,auto:side,detectors:side});
+  });
+  assert.match(await p.locator(".signal-status").last().getAttribute("aria-label"),/Жёлтый · 0 с/);
+  await p.locator("#plot-range").fill("0");
+  assert.match(await p.locator(".signal-status").last().getAttribute("aria-label"),/Зелёный · 3 с/);
+  // Запись прошлого выпуска не содержит второго сравнения.
+  await p.evaluate(()=>{
+    const old=structuredClone(Records.list[0]);
+    for(const side of [old.player,old.auto,old.detectors]) delete side.metrics.trends;
+    displayResult(Records.parse(JSON.stringify([old]))[0]);
+  });
+  assert.equal(await p.locator("#queue-lines polyline").count(),3);
+  assert.ok(await p.isDisabled("#plot-metric"));
+  await p.evaluate(()=>{
+    const old=structuredClone(Records.list[0]);
+    old.auto=old.detectors;
+    delete old.detectors;
+    delete old.auto.metrics;
+    delete old.player.metrics;
+    old.difficulty="hard";
+    displayResult(Records.parse(JSON.stringify([old]))[0]);
+  });
+  assert.ok(await p.isHidden("#detector-result"));
+  assert.ok(await p.isHidden("#queue-plot"));
+  assert.doesNotMatch(await text("comparison"),/95-й процентиль/);
+  assert.equal(await text("opponent-label"),"Детекторы");
+  assert.equal(await p.locator("#flows table").count(),5);
+  assert.equal(await p.locator(".band").count(),4);
+  await click("close");
+  assert.ok(await p.isVisible("#play"));
+  await click("settings");
+  assert.equal(await text("close"),"Отмена");
+  assert.deepEqual(errors,[]);
+});

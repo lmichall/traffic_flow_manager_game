@@ -1,0 +1,117 @@
+// Управляемые сценарии сигналов. Из корня проекта запустите node --test.
+// Убираем случайные прибытия и меняем только то, что видит детектор.
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const T=require("../traffic");
+const {step,stop}=T.config;
+function run(s,seconds,auto=false){
+  for(let n=0;n<Math.round(seconds/step);n++) T.tick(s,auto);
+}
+function scene(){
+  const s=T.create();
+  s.lanes.forEach(l=>{ l.rate=0; l.cars=[]; });
+  s.walkers=[];
+  s.foot.next=100;
+  return s;
+}
+function add(s,i,front,passengers=1,bus=false){
+  const c=T.create().lanes[0].cars.find(c=>c.bus===bus);
+  Object.assign(c,{front,pass:front>-stop,turn:0,passengers,wait:0,speed:0});
+  s.lanes[i].cars.push(c);
+  return c;
+}
+
+test("Нормальный цикл постоянный, сложный реагирует на приближающийся ОТ и число людей",()=>{
+  function phase(mode,people,bus=false){
+    const s=scene();
+    s.age=T.config.green;
+    add(s,1,-22,4);
+    const c=add(s,0,-52,people,bus);
+    c.speed=9;
+    T.tick(s,mode);
+    return s.phase;
+  }
+  assert.equal(phase("normal",60,true),"green");
+  assert.equal(phase("hard",1),"green");
+  assert.equal(phase("hard",60,true),"yellow");
+  assert.equal(phase("hard",4,true),"yellow");
+  assert.equal(phase("hard",20),"yellow");
+});
+test("Сложный автомат обслужит малый поток при длительном ожидании",()=>{
+  const s=scene();
+  add(s,0,-stop);
+  for(let n=0;n<60/step && s.axis===1;n++){
+    if(!s.lanes[1].cars.some(c=>c.front<-stop)) add(s,1,-40,60,true);
+    T.tick(s,"hard");
+  }
+  assert.equal(s.axis,0);
+});
+test("Детектор не даёт приоритет автобусу за границей видимости",()=>{
+  const s=scene();
+  s.age=T.config.green;
+  const bus=add(s,0,-stop-T.config.detectorRange-1,70,true);
+  T.tick(s,"hard");
+  assert.equal(s.phase,"green");
+  bus.front+=2;
+  T.tick(s,"hard");
+  assert.equal(s.phase,"yellow");
+});
+test("Ошибочные ограничения сигналов и детекторов объясняют, что исправить",()=>{
+  for(const [key,value] of Object.entries({maxClearance:.5,busyGreen:2,maxGreen:3,detectorRange:0,
+    busPriority:-1,walkMargin:-1,walkTimeGap:-1,walkBatch:6})){
+    const saved=T.config[key];
+    try {
+      T.config[key]=value;
+      assert.throws(()=>T.create(),new RegExp(key));
+    } finally {T.config[key]=saved;}
+  }
+});
+test("В длинной партии старые интервалы уходят из ленты, счётчики продолжают расти",()=>{
+  const s=T.startFrom(T.create([0,0,0,0]));
+  // Даём пешеходам минимальный зелёный, затем запрашиваем смену.
+  run(s,60,true);
+  const initial=s.score.walkDelay;
+  for(let n=0;n<4600/step;n++){
+    if(s.age>=T.config.green) T.select(s,1-s.axis);
+    T.tick(s);
+  }
+  for(const rows of T.history(s)){
+    assert.ok(rows.length<=501 && rows[0].start>0);
+    assert.ok(Math.abs(rows.at(-1).start+rows.at(-1).duration-4660)<1e-6);
+  }
+  assert.ok(s.score.walkDelay>initial);
+});
+test("Через 4 секунды общего красного свободный въезд открывается, занятый ждёт ровера",()=>{
+  const s=scene();
+  const blocked=add(s,0,-stop), free=add(s,2,-stop);
+  const rover={side:0,dir:1,kind:"rover",people:0,y:-7.9,pace:.8,crossing:true};
+  s.walkers=[rover];
+  T.select(s,0);
+  run(s,11.95);
+  assert.equal(s.phase,"clear");
+  T.tick(s);
+  assert.equal(s.phase,"green");
+  assert.equal(s.axis,0);
+  run(s,4);
+  assert.ok(rover.crossing && blocked.front<=-stop);
+  assert.ok(free.front>-stop);
+  run(s,3);
+  assert.ok(rover.crossing && blocked.front>-stop && free.front>T.crosswalk);
+  run(s,12);
+  assert.ok(blocked.front>-stop && free.front>stop);
+});
+test("Зелёный после четырёх секунд не разрешает занять чужую траекторию",()=>{
+  const s=scene();
+  const old=add(s,1,-10);
+  old.speed=old.cruise=1;
+  const next=add(s,2,-stop);
+  T.select(s,0);
+  run(s,15);
+  assert.ok(s.axis===0 && next.front>-stop && next.front<=-6);
+  while(old.front-old.length<6 && s.ticks*step<25){
+    T.tick(s);
+    assert.ok(next.front<=-6);
+  }
+  run(s,9);
+  assert.ok(next.front>stop);
+});

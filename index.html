@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#a7c875">
+  <title>Игра о городском движении</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="settings.js"></script>
+  <script defer src="traffic.js"></script>
+  <script defer src="city.js"></script>
+  <script defer src="records.js"></script>
+  <script defer src="results.js"></script>
+  <script defer src="game.js"></script>
+</head>
+<body>
+  <canvas id="city" aria-label="Перекрёсток с четырьмя въездами. Состояние сигналов показано на кнопках направлений."></canvas>
+  <main>
+    <section class="panel intro" id="intro">
+      <h1><span class="logo" aria-hidden="true"></span><span id="game-title"></span></h1>
+      <p>Сможешь управлять движением лучше светофора?</p>
+      <div class="intro-actions">
+        <button class="primary" id="play"><span class="play" aria-hidden="true"></span><span class="play-full">Попробовать</span><span class="play-short">Играть</span></button>
+        <button id="info" aria-label="Об игре и условиях использования" title="Об игре и условиях использования">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.2"/></svg>
+        </button>
+      </div>
+    </section>
+    <div id="clock" class="panel" hidden>
+      <div class="tiny" id="clock-label">Осталось</div>
+      <b id="time">02:00</b>
+      <small id="opponent"></small>
+      <small id="detector-count"></small>
+    </div>
+    <div class="tools">
+      <span class="pill" id="auto"><i></i> Автоуправление</span>
+      <button id="archive" class="round" aria-label="История партий" title="История партий">
+        <svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1 7M3 4v6h6M12 7v6l4 2"/></svg>
+      </button>
+      <button class="round" id="pilot" hidden aria-pressed="false" title="Автоуправление по детекторам">Автоуправление</button>
+      <button class="round" id="speed" hidden aria-label="Скорость игры">×1</button>
+      <button class="round" id="pause" hidden aria-label="Пауза">
+        <svg viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="5"/></svg>
+      </button>
+      <button class="round" id="settings" aria-label="Настройки потока">
+        <svg viewBox="0 0 24 24"><path d="M3 7h6m4 0h8M3 17h9m4 0h5"/><circle cx="10" cy="7" r="2.7"/><circle cx="15" cy="17" r="2.7"/></svg>
+      </button>
+    </div>
+    <div id="controls" hidden>
+      <button id="horizontal" class="direction"><span>↔</span><strong>Влево и вправо</strong><small></small></button>
+      <button id="vertical" class="direction"><span>↕</span><strong>Вверх и вниз</strong><small></small></button>
+    </div>
+    <section class="panel stats" aria-label="Показатели движения">
+      <div><span>В очереди</span><b id="queue"></b><small>ТС</small></div>
+      <div><span>Ожидают</span><b id="waiting"></b><small>пасс.</small></div>
+      <div><span>Проехало</span><b id="passed"></b><small>пасс.</small></div>
+      <div id="loss" hidden><span>Потери</span><b id="delay"></b><small>пасс·мин</small></div>
+    </section>
+    <div id="hint" class="pill" hidden></div>
+  </main>
+  <dialog id="modal" aria-labelledby="heading">
+    <h2 id="heading"></h2>
+    <section id="about" hidden>
+      <p><strong>Zheblienok Mikhail</strong> — автор идеи, разработчик и правообладатель игры.</p>
+      <details id="terms">
+        <summary>Условия использования</summary>
+        <div>Условия использования игры «(Про)движение города»
+
+© 2026 Zheblienok Mikhail. Все права, кроме прямо предоставленных, сохранены.
+
+1. Предмет и срок
+Zheblienok Mikhail (правообладатель) предоставляет пользователю безвозмездную простую (неисключительную) лицензию на игру «(Про)движение города» в пределах принадлежащих ему прав. Разрешение действует во всех странах в течение срока действия исключительного права на соответствующую версию игры. Нажатие «Попробовать» или «Играть» либо начало иного разрешённого использования означает принятие этих условий.
+
+2. Разрешённое использование
+Можно бесплатно запускать игру в браузере для личных некоммерческих целей, включая сохранение файлов игры для локального запуска, а также сохранять и переносить собственную историю партий.
+Можно делиться ссылкой на официальную публикацию игры.
+Можно публиковать снимки игрового экрана с указанием источника и сохранением видимых обозначений авторства.
+Можно безвозмездно демонстрировать игру на некоммерческих занятиях и лекциях, использовать её и результаты моделирования в некоммерческих учебных и исследовательских работах с указанием источника.
+Пример указания источника — «(Про)движение города», Zheblienok Mikhail. При наличии добавьте ссылку на официальную публикацию.
+
+3. Отдельное разрешение
+Для коммерческого использования, размещения копии игры в интернете, встраивания на сторонний сайт, распространения файлов игры, переработки, создания производных версий, использования кода в других продуктах и удаления сведений об авторстве или фирменных обозначений необходимо предварительное письменное разрешение соответствующего правообладателя.
+Условия не ограничивают права, которые нельзя исключить по закону, и учитывают права пользователей, предоставленные правилами площадки, на которой правообладатель разместил игру.
+
+4. Фирменные и сторонние материалы
+Права на сторонние материалы и фирменные обозначения принадлежат их соответствующим правообладателям. Эта лицензия не предоставляет права на самостоятельное использование таких материалов вне игры. Применимые условия третьих лиц сохраняют силу.
+
+5. Назначение модели
+Игра использует упрощённую модель движения. Её результаты предназначены для обучения и демонстрации. Они не служат основанием для проектирования реальных перекрёстков или настройки светофоров.
+
+По вопросам использования и согласования обращайтесь по адресу zheblienok@gmail.com.</div>
+      </details>
+    </section>
+    <div id="library" hidden>
+      <p class="note">В этом браузере хранятся последние <span id="record-limit"></span> партий. Откройте запись, чтобы дать ей название или сыграть с теми же настройками.</p>
+      <div id="records"></div>
+      <button id="export" class="secondary">Скачать свою историю</button>
+      <button id="import" class="secondary">Загрузить свою историю из файла</button>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+    </div>
+    <div id="options" hidden>
+      <label class="duration">Время раунда
+        <select id="duration"><option value="120">2 минуты</option><option value="180">3 минуты</option><option value="300">5 минут</option><option value="600">10 минут</option><option value="900">15 минут</option><option value="1800">30 минут</option><option value="0">Без ограничения</option></select>
+      </label>
+      <p class="note">В скобках — примерно сколько легковых авто проедет за час при свободном движении. Раскройте въезд, чтобы изменить доли. Сначала уменьшается «Прямо», затем соседний поворот.</p>
+      <div id="rates"></div>
+      <button id="defaults" class="minor">Вернуть стандартные значения</button>
+      <button id="apply" class="primary">Применить и обновить сцену</button>
+    </div>
+    <div id="pause-actions" hidden>
+      <button id="resume" class="primary">Продолжить</button>
+      <button id="save-exit" class="secondary">Сохранить и выйти</button>
+      <button id="discard" class="secondary">В главное меню без сохранения</button>
+    </div>
+    <div id="finish-actions" hidden>
+      <button id="replay" class="secondary" hidden>Сыграть заново этот эпизод</button>
+    </div>
+    <p id="replay-info" class="note" hidden></p>
+    <form id="record-form" hidden>
+      <input id="record-name" type="text" aria-label="Название партии" placeholder="Название партии" autocomplete="off">
+      <button class="secondary" type="submit">Сохранить название</button>
+    </form>
+    <p id="notice" role="status" hidden></p>
+    <div id="results" hidden>
+      <div class="verdicts">
+        <div><b id="cycle-label"></b><p class="verdict" id="verdict"></p><span id="cycle-extra"></span></div>
+        <div id="detector-result"><b id="detector-label"></b><p class="verdict" id="detector-verdict"></p><span id="detector-extra"></span></div>
+      </div>
+      <div id="awards" aria-label="Достижения"></div>
+      <section id="queue-plot" hidden>
+        <div class="plot-title">
+          <select id="plot-metric" aria-label="Показатель графика">
+            <option value="queue">Очередь, ТС</option>
+            <option value="waiting">Очередь, пассажиры</option>
+            <option value="loss">Потери, пасс·мин</option>
+            <option value="passed">Проехало пассажиров</option>
+            <optgroup label="Очередь по въездам, ТС">
+              <option value="0">Слева, ТС</option>
+              <option value="1">Сверху, ТС</option>
+              <option value="2">Справа, ТС</option>
+              <option value="3">Снизу, ТС</option>
+            </optgroup>
+          </select>
+          <output id="plot-time" for="plot-range"></output>
+        </div>
+        <div id="plot-legend"></div>
+        <div id="plot-area">
+          <div class="curve-area">
+            <div id="y-ticks"></div>
+            <svg id="queue-lines" viewBox="0 0 600 170" preserveAspectRatio="none" role="img" aria-label="Изменение числа машин в очереди"></svg>
+          </div>
+          <div id="signal-tracks" aria-label="Длительность сигналов в секундах"></div>
+          <div id="x-ticks"></div>
+        </div>
+        <input id="plot-range" type="range" min="0" step="1" aria-label="Время на графике и диаграмме сигналов">
+        <button id="plot-zoom" type="button" class="secondary" hidden>Увеличить до 2 минут</button>
+        <div class="note" id="plot-help"></div>
+      </section>
+      <p id="summary" class="note"></p>
+      <h3>Сравнение показателей</h3>
+      <div id="compare-mode" role="group" aria-label="Способ сравнения">
+        <button id="absolute" type="button">Значения</button>
+        <button id="vs-cycle" type="button">С циклами</button>
+        <button id="vs-detector" type="button">С детекторами</button>
+      </div>
+      <p class="note" id="compare-help"></p>
+      <table id="report-table">
+        <thead><tr><th>За партию</th><th>Вы</th><th id="opponent-label">Циклы</th><th id="detector-column">Детекторы</th></tr></thead>
+        <tbody id="comparison"></tbody>
+      </table>
+      <details id="definitions">
+        <summary>Как считаются показатели</summary>
+        <p>Потери накапливаются даже у тех, кто ещё ждёт за границей участка. В них входят остановки и движение медленнее свободной скорости. У проехавших учитываются только машины, которые полностью освободили узел.</p>
+        <p>Спрос складывается из пассажиров на старте и новых прибытий. Обслуженная доля показывает, сколько из них уже проехало. Водители учитываются отдельно от пассажиров.</p>
+        <p>Средние включают участников с нулевой задержкой. У пешехода складывается ожидание на обеих зебрах, сам человек считается один раз с момента подхода к первому переходу.</p>
+        <p>95-й процентиль показывает, какую задержку не превысили как минимум 95% группы. Среди всех участников учитываем пассажиров, водителей, пешеходов и роверов. Прочерк означает, что подходящих участников пока нет.</p>
+        <p>Зелёным выделен лучший показатель. Достижение даётся за преимущество над обоими автоматами. Расчёты выполняются до округления.</p>
+      </details>
+      <details id="breakdown">
+        <summary>Движение по направлениям</summary>
+        <div id="flows"></div>
+      </details>
+      <details>
+        <summary>История сигналов</summary>
+        <p class="note">Длительности указаны в секундах за время партии. Первый и последний интервалы могут быть неполными.</p>
+        <div id="history"></div>
+      </details>
+      <button id="backup" class="secondary" hidden>Скачать свою историю</button>
+    </div>
+    <p id="instructions" class="note" hidden>«Автоуправление» передаёт ваш перекрёсток автомату по детекторам. Нажмите ещё раз или выберите направление, чтобы вернуть управление. Зелёная кнопка закрывает направление, красная открывает. «Далее» означает, что запрос принят.</p>
+    <button id="again" class="secondary" hidden>Начать заново эту игровую сессию</button>
+    <div id="footer-actions"><button id="close" class="minor">Закрыть</button></div>
+  </dialog>
+  <div id="error" role="alert" hidden></div>
+  <noscript>Для игры включите JavaScript в браузере.</noscript>
+</body>
+</html>

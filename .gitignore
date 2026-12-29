@@ -1,0 +1,56 @@
+# По умолчанию новые файлы остаются локальными. После проверки добавляйте
+# разрешённые пути явно, включая родительские каталоги новых файлов.
+/*
+!/.gitignore
+!/AGENTS.md
+!/README.md
+!/LICENSE
+!/AUTHORS.md
+
+# Игра
+!/index.html
+!/style.css
+!/settings.js
+!/traffic.js
+!/city.js
+!/game.js
+!/records.js
+!/results.js
+
+# Ресурсы игры и иллюстрации, используемые в документации
+!/img/
+/img/*
+!/img/labgrad_mark.svg
+!/img/archive_results.png
+!/img/car_bodies.png
+!/img/left_turn_wait.png
+!/img/one_way.png
+!/img/pause_results.png
+!/img/portrait_game.png
+!/img/queue_comparison.png
+!/img/session_results.png
+!/img/traffic_preview.png
+
+# Документация и проверки
+!/docs/
+/docs/*
+!/docs/roadmap.md
+!/docs/testing.md
+!/tests/
+/tests/*
+!/tests/browser_sessions.test.js
+!/tests/controllers.test.js
+!/tests/junction.test.js
+!/tests/metrics.test.js
+!/tests/records.test.js
+!/tests/streets.test.js
+!/tests/traffic.test.js
+!/tests/turn_gaps.test.js
+
+# Локальные папки исключены явно, даже если изменится правило для корня.
+/add_scripts/
+/data/
+/input/
+/output/
+/lg_brandbook/
+/HUTSIM/

@@ -1,0 +1,485 @@
+// Управление браузерной игрой. Заставка и партия используют одну модель.
+// В начале партии копируем кадр для игрока и двух автоматов, затем сравниваем итоги.
+"use strict";
+const $ = id => document.getElementById(id);
+const {config, tick, stats, create, startFrom, select} = Traffic;
+const speeds = [1, 2, 5]; // Доступные множители игрового времени.
+// Интервал сохранения в игровых секундах, целое число больше нуля.
+// 10 чаще обновляет историю, 60 уменьшает число записей в хранилище.
+const saveInterval = 30;
+// Файл содержит полные ряды для 50 партий. Размер ограничен до разбора JSON.
+const maxArchiveMB=32;
+const cycleLabel="Автомат по заданным светофорным циклам";
+const detectorLabel="Автомат по детекторам потока";
+const sides = ["Слева", "Сверху", "Справа", "Снизу"]; // Порядок въездов модели.
+const city = createCity($("city"));
+const directions = [$("horizontal"), $("vertical")];
+window.addEventListener("error", event=>{
+  $("error").hidden=false;
+  $("error").textContent="Ошибка игры. " + event.message;
+});
+let rates = config.rates.slice(), turns = Traffic.defaultTurns(), duration = Number($("duration").value);
+let state = create(rates), original, cyclic, adaptive;
+let pilot=false, autoTicks=0, sessionId, previousRecords;
+// Смена названия не затрагивает ключ локального архива партий.
+$("game-title").textContent=config.title.trim();
+document.title=config.title.trim()+" — игра о городском движении";
+let mode = "demo", speed = 1, elapsed = 0, last = performance.now();
+const modal = $("modal");
+
+// Меняем текст только при изменении значения, чтобы не перестраивать интерфейс каждый кадр.
+function put(node, value) {
+  if (node.textContent !== String(value)) node.textContent = value;
+}
+
+// До часа хватает минут и секунд. В длинной игре показываем и часы.
+function timeText(seconds) {
+  const n=Math.floor(seconds);
+  const parts=[Math.floor(n/60)%60,n%60];
+  if(n>=3600) parts.unshift(Math.floor(n/3600));
+  return parts.map(v=>String(v).padStart(2,"0")).join(":");
+}
+
+function refresh() {
+  const {queued, waiting, counts} = stats(state);
+  put($("queue"), queued);
+  put($("waiting"), waiting);
+  put($("passed"), state.score.passengers);
+  if (mode === "demo") return;
+  put($("delay"), Math.round(state.score.delay / 60));
+  const played=Math.floor(state.ticks*config.step);
+  put($("clock-label"),duration ? "Осталось" : "Прошло");
+  put($("time"),timeText(duration ? Math.max(0,duration-played) : played));
+  put($("opponent"), "Циклы · "+cyclic.score.passengers+" пасс.");
+  put($("detector-count"), "Детекторы · "+adaptive.score.passengers+" пасс.");
+  const green = state.phase === "green";
+  directions.forEach((button,axis)=>{
+    const open = state.axis === axis && green;
+    const next = state.request === axis;
+    const tag = open ? "open" : next ? "next" : "closed";
+    if (button.dataset.state !== tag) button.dataset.state = tag;
+    const status = open ? (state.request===null ? "Закрыть" : "Сейчас") :
+      next ? "Далее" : green ? "Открыть" : "Смена";
+    put(button.querySelector("small"), status + " · " + (counts[axis] + counts[axis+2]) + " ТС");
+  });
+  const min = Math.max(0, Math.ceil(config.green - state.age));
+  put($("hint"), !green ? (state.phase === "yellow" ? "Жёлтый сигнал" : "Освобождаем перекрёсток")
+    : state.request !== null ? (min ? "Смена через " + min + " с" : "Завершаем проезд")
+    : pilot ? "Автоуправление по детекторам"
+    : "Нажмите зелёную или красную кнопку");
+}
+
+function layout() {
+  const demo = mode === "demo";
+  for (const id of ["auto","intro","settings","archive"]) $(id).hidden = !demo;
+  for (const id of ["controls","clock","pause","speed","pilot","loss","hint"]) $(id).hidden = demo;
+  speed = 1;
+  put($("speed"), "×1");
+  elapsed = 0;
+  refresh();
+  city.draw(state);
+}
+
+// Время ожидания на заставке не засчитывается. Для повтора сохраняется
+// исходный кадр, включая остаток текущей фазы и очередь за экраном.
+function start(replay) {
+  if (!replay) original = startFrom(state);
+  state = startFrom(original);
+  cyclic = startFrom(original);
+  adaptive = startFrom(original);
+  previousRecords=Records.list;
+  sessionId=Date.now();
+  while(Records.list.some(r=>r.id===sessionId)) sessionId++;
+  setPilot(false);
+  autoTicks=0;
+  mode = "play";
+  modal.close();
+  layout();
+}
+function home() {
+  state = create(rates,turns);
+  mode = "demo";
+  modal.close();
+  layout();
+}
+
+function show(kind) {
+  put($("heading"), {about:config.title,options:"Настроить движение",results:"Итоги партии",pause:"Пауза",library:"История партий"}[kind]);
+  for (const id of ["options","library","about"]) $(id).hidden=kind!==id;
+  $("instructions").hidden = $("pause-actions").hidden = kind!=="pause";
+  $("results").hidden = kind!=="pause" && kind!=="results";
+  $("close").hidden = kind==="pause";
+  const report=kind==="results", archived=report && mode==="demo";
+  $("finish-actions").hidden=!report;
+  $("replay").hidden=$("replay-info").hidden=!archived;
+  $("record-form").hidden=true;
+  $("close").className=report ? "secondary" : "minor";
+  if(report) $("finish-actions").append($("again"),$("close"));
+  else $("footer-actions").append($("close"));
+  if(kind==="pause") $("pause-actions").append($("again"));
+  $("again").hidden = mode==="demo";
+  $("backup").hidden = !Records.warning;
+  notice(kind==="options" ? "" : Records.warning);
+  put($("close"), kind==="options" ? "Отмена" : mode==="demo" ?
+    (kind==="results" ? "К истории" : "Закрыть") : "На стартовый экран");
+  if (!modal.open) modal.showModal();
+  modal.scrollTop=0;
+}
+
+function notice(text) {
+  $("notice").hidden=!text;
+  put($("notice"),text);
+}
+
+// Сохраняем числа для всех трёх копий на одном шаге. После продолжения
+// партии новые проезды не должны менять уже записанные таблицы.
+function saveResult() {
+  const result=structuredClone({id:sessionId,duration:state.ticks*config.step,planned:duration,
+    assisted:autoTicks*config.step,rates,turns,player:Traffic.report(state),auto:Traffic.report(cyclic),detectors:Traffic.report(adaptive)});
+  if(state.ticks) Records.merge([result]);
+  return result;
+}
+function pause() {
+  if(mode!=="play" || modal.open) return;
+  const result=saveResult();
+  displayResult(result,"pause");
+  if(result.duration && !Records.warning) notice("Результат сохранён. Выход без сохранения отменит эту запись.");
+}
+function finish() {
+  mode="done";
+  displayResult(saveResult());
+}
+function playedText(r) {
+  const played=timeText(r.duration);
+  if(r.planned===0) return played+" · Без ограничения";
+  if(r.planned>r.duration) return played+" из "+timeText(r.planned);
+  return played;
+}
+function controlText(r) {
+  if(!r.assisted) return "Вручную";
+  return r.assisted===r.duration ? "Автоуправление" : "С автоуправлением";
+}
+
+// Таблицы разделены, чтобы и в портретной ориентации было видно все столбцы.
+// Пешеходы сгруппированы по направлению шага, машины — по исходному въезду.
+function showFlows(result,participants) {
+  const box=$("flows");
+  box.replaceChildren();
+  $("breakdown").open=false;
+  $("breakdown").hidden=participants.some(([,side])=>!side.directions);
+  if($("breakdown").hidden) return;
+  function paragraph(text) {
+    const p=document.createElement("p");
+    p.className="note";
+    p.textContent=text;
+    box.append(p);
+  }
+  function table(title,columns,rows) {
+    const el=document.createElement("table");
+    el.createCaption().textContent=title;
+    const tr=el.createTHead().insertRow();
+    for(const name of columns) {
+      const cell=document.createElement("th");
+      cell.textContent=name;
+      tr.append(cell);
+    }
+    const body=el.createTBody();
+    for(const row of rows) {
+      const line=body.insertRow();
+      for(const value of row) line.insertCell().textContent=value;
+    }
+    box.append(el);
+  }
+  paragraph("Въезд указан со стороны прибытия. ОТ входит в число ТС и в прямой поток. Повороты указаны со стороны водителя.");
+  for(const [name,side] of participants) {
+    table(name+" · транспорт",["Въезд","Все ТС","ОТ","Прямо","Направо","Налево"],
+      side.directions.map((r,i)=>[sides[i],r.straight+r.right+r.left,r.buses,r.straight,r.right,r.left]));
+  }
+  paragraph("Пешком и на ровере учитывается направление движения по экрану на обеих параллельных зебрах. Ребёнок в коляске тоже учитывается.");
+  const arrows=["→ Вправо","↓ Вниз","← Влево","↑ Вверх"];
+  for(const [name,side] of participants) {
+    table(name+" · завершённые переходы",["Куда","Люди","Роверы"],
+      side.directions.map((r,i)=>[arrows[i],r.people,r.rovers]));
+  }
+  if(result.turns) table("Заданные доли легковых, %",["Въезд","Прямо","Направо","Налево"],
+    result.turns.map(([r,l],i)=>[sides[i],100-r-l,r,l]));
+}
+// Для архивной партии показываем только тот автомат, который тогда участвовал.
+function verdict(node,player,auto) {
+  const delta=Math.round((auto.delay-player.delay)/6)/10;
+  node.dataset.result=delta>0 ? "win" : delta<0 ? "loss" : "tie";
+  put(node,delta===0 ? "Одинаковые потери времени с автоматом."
+    : (delta>0 ? "Вы сэкономили " : "Автомат сэкономил ")+Math.abs(delta).toLocaleString("ru-RU")+" пасс·мин.");
+}
+
+// Из истории воспроизводим спрос и плановую длительность. У старых файлов
+// без долей поворотов берём значения из настроек и заранее сообщаем об этом.
+function prepareReplay(result) {
+  const seconds=result.planned ?? result.duration;
+  const supported=Array.from($("duration").options).some(o=>+o.value===seconds);
+  const possible=result.rates.every(rate=>rate<=1500);
+  $("replay").disabled=!possible;
+  put($("replay-info"),possible ?
+    "Новая партия с теми же потоками. Начальная расстановка может отличаться."+
+    (!result.turns ? " Доли поворотов не сохранены, применим стандартные." : "")+
+    (!supported ? " Время раунда — 2 минуты." : "") :
+    "Для повтора нужны потоки не более 1500 ТС/ч на каждом въезде.");
+  $("replay").onclick=()=>{
+    rates=result.rates.slice();
+    turns=result.turns ? structuredClone(result.turns) : Traffic.defaultTurns();
+    duration=supported ? seconds : +$("duration").options[0].value;
+    state=create(rates,turns);
+    start(false);
+  };
+}
+
+$("record-name").maxLength=Records.nameLimit;
+put($("record-limit"),Records.limit);
+function displayResult(result,kind="results") {
+  const both=Boolean(result.detectors);
+  const oldDetector=result.difficulty==="hard";
+  const firstLabel=oldDetector ? detectorLabel : cycleLabel;
+  const participants=[["Вы",result.player],[firstLabel,result.auto]];
+  if(both) participants.push([detectorLabel,result.detectors]);
+  showFlows(result,participants);
+  put($("cycle-label"),firstLabel);
+  $("detector-result").hidden=!both;
+  verdict($("verdict"),result.player,result.auto);
+  if(both) {
+    put($("detector-label"),detectorLabel);
+    verdict($("detector-verdict"),result.player,result.detectors);
+  }
+  const help=result.assisted ? " · Автоуправление "+(both || oldDetector ? "по детекторам" : "по циклам")+
+    " — "+timeText(result.assisted) : "";
+  put($("summary"),new Date(result.id).toLocaleString("ru-RU")+help+
+    ". Поток слева, сверху, справа и снизу — "+result.rates.join(", ")+" ТС/ч.");
+
+  const columns=participants.map(([,side])=>side);
+  Results.render(columns,result.duration,oldDetector);
+  const history=$("history");
+  history.closest("details").open=false;
+  history.replaceChildren();
+  if(columns.some(s=>s.history.some(rows=>rows[0]?.start>0))) {
+    history.append("Показаны только последние интервалы. Итоги рассчитаны за всю партию.");
+  }
+  for (const [label,side] of participants) {
+    side.history.forEach((rows,i)=>{
+      const heading=document.createElement("b");
+      heading.textContent=label+" · "+(i ? "Вверх и вниз" : "Влево и вправо");
+      const band=document.createElement("div");
+      band.className="band";
+      const names={green:"Зелёный",yellow:"Жёлтый",red:"Красный"};
+      for (const r of rows) {
+        const chip=document.createElement("span");
+        chip.className=r.color;
+        chip.textContent=r.duration.toLocaleString("ru-RU",{maximumFractionDigits:2});
+        chip.title=names[r.color]+" с "+r.start.toFixed(2)+" с";
+        chip.setAttribute("aria-label",chip.title+", длительность "+chip.textContent+" с");
+        band.append(chip);
+      }
+      history.append(heading,band);
+    });
+  }
+  show(kind);
+  if(mode==="demo") prepareReplay(result);
+  const entry=Records.list.find(r=>r.id===result.id);
+  $("record-form").hidden=!entry;
+  $("record-name").value=entry?.name || "";
+  $("record-form").onsubmit=event=>{
+    event.preventDefault();
+    const name=$("record-name").value.trim();
+    Records.rename(result.id,name);
+    $("record-name").value=name;
+    $("backup").hidden=!Records.warning;
+    notice(Records.warning || (name ? "Название сохранено." : "Название удалено."));
+  };
+  const title=kind==="pause" ? "Пауза" : result.planned>result.duration ? "Досрочно" : "Итоги партии";
+  put($("heading"),title+" · "+playedText(result));
+}
+
+function library() {
+  const box=$("records");
+  box.replaceChildren();
+  if (!Records.list.length) box.textContent="Сохранённых партий пока нет.";
+  for (const r of Records.list) {
+    const button=document.createElement("button");
+    if(r.name) {
+      const title=document.createElement("strong");
+      title.textContent=r.name;
+      button.append(title);
+    }
+    button.append(new Date(r.id).toLocaleString("ru-RU")+" · "+playedText(r)+
+      " · "+r.player.passengers+" пасс."+(r.planned!==undefined ? " · "+controlText(r) : ""));
+    button.onclick=()=>displayResult(r);
+    box.append(button);
+  }
+  $("export").disabled=!Records.list.length;
+  show("library");
+}
+$("archive").onclick=library;
+$("info").onclick=()=>{
+  $("terms").open=false;
+  show("about");
+};
+$("backup").onclick=$("export").onclick=Records.download;
+$("import").onclick=()=>$("file").click();
+$("file").onchange=async event=>{
+  const file=event.target.files[0];
+  if(!file) return;
+  event.target.value="";
+  try {
+    if(file.size>maxArchiveMB*1000000) throw new Error("Размер файла превышает "+maxArchiveMB+" МБ.");
+    const incoming=Records.parse(await file.text());
+    Records.merge(incoming);
+    library();
+    notice(Records.warning || "История обновлена. Записей — "+Records.list.length+".");
+  } catch (e) {
+    notice("Не удалось загрузить историю. Выберите сохранённый JSON-файл игры. "+e.message);
+  }
+};
+// Для каждого въезда храним временные значения в форме до нажатия «Применить».
+const inputs = sides.map((side,i)=>{
+  const panel=document.createElement("section");
+  const detail=document.createElement("details");
+  const title=document.createElement("summary");
+  detail.append(title);
+  function range(parent,name,max) {
+    const label=document.createElement("label");
+    const slider=document.createElement("input"),output=document.createElement("output");
+    slider.type="range";
+    slider.max=max;
+    slider.min=0;
+    slider.step=max===100?1:10;
+    slider.setAttribute("aria-label",parent===panel ? side+" · ТС в час" : side+" · "+name);
+    label.append(name,slider,output);
+    parent.append(label);
+    return slider;
+  }
+  const rate=range(panel,side,1500);
+  const right=range(detail,"Направо",100),left=range(detail,"Налево",100);
+  const bars=document.createElement("div");
+  bars.className="shares";
+  for(let n=0;n<3;n++) bars.append(document.createElement("span"));
+  function update(active=right) {
+    const other=active===right ? left : right;
+    const {adjacent,straight}=Traffic.distribute(+active.value,+other.value);
+    other.value=adjacent;
+    for (const el of [rate,right,left]) el.nextElementSibling.value=el.value+(el===rate ? "" : "%");
+    const hourly=Traffic.volumes(+rate.value,[+right.value,+left.value]);
+    title.replaceChildren();
+    for (const [label,percent,volume] of [["Прямо",straight,hourly.straight],
+      ["Направо",right.value,hourly.right],["Налево",left.value,hourly.left]]) {
+      const item=document.createElement("span");
+      item.textContent=label+" "+percent+"% (≈"+volume+")";
+      title.append(item);
+    }
+    const buses=document.createElement("small");
+    buses.textContent="Легковых в час · дополнительно ОТ прямо ≈"+hourly.buses+" ТС/ч";
+    title.append(buses);
+    [straight,right.value,left.value].forEach((v,j)=>bars.children[j].style.width=v+"%");
+  }
+  rate.oninput=()=>update();
+  right.oninput=()=>update(right);
+  left.oninput=()=>update(left);
+  detail.open=i===0;
+  panel.append(bars,detail);
+  $("rates").append(panel);
+  return {rate,right,left,update};
+});
+function fill(values, percentages, seconds) {
+  inputs.forEach(({rate,right,left,update},i)=>{
+    rate.value=values[i];
+    [right.value,left.value]=percentages[i];
+    update();
+  });
+  $("duration").value=seconds;
+}
+$("settings").onclick = ()=>{fill(rates,turns,duration);show("options");};
+$("defaults").onclick = ()=>fill(config.rates,Traffic.defaultTurns(),$("duration").options[0].value);
+$("apply").onclick = ()=>{
+  rates=inputs.map(el=>Number(el.rate.value));
+  turns=inputs.map(el=>[+el.right.value,+el.left.value]);
+  duration = Number($("duration").value);
+  home();
+};
+// Возврат к ручному управлению сохраняет уже начавшуюся смену сигналов.
+function setPilot(active) {
+  pilot=active;
+  $("pilot").setAttribute("aria-pressed",String(active));
+  $("pilot").title=active ? "Вернуть ручное управление" : "Включить автоуправление по детекторам";
+}
+$("pilot").onclick=()=>{setPilot(!pilot);refresh();};
+directions.forEach((button,axis)=>button.onclick = ()=>{
+  if (mode === "play") {
+    setPilot(false);
+    select(state,axis);
+  }
+  refresh();
+});
+$("play").onclick = ()=>start(false);
+$("pause").onclick = pause;
+$("resume").onclick = ()=>modal.close();
+$("save-exit").onclick=()=>{
+  saveResult();
+  home();
+  if(Records.warning) library();
+};
+$("discard").onclick=()=>{
+  Records.discard(sessionId,previousRecords);
+  home();
+  if(Records.warning) {
+    library();
+    notice("Не удалось подтвердить удаление автосохранения в браузере. "+Records.warning);
+  }
+};
+$("speed").onclick = ()=>{
+  speed = speeds[(speeds.indexOf(speed)+1)%speeds.length];
+  put($("speed"), "×"+speed);
+};
+$("again").onclick = ()=>{
+  if (mode === "done" || confirm("Начать заново с исходной ситуации? Продолжить текущую партию будет нельзя.")) start(true);
+};
+$("close").onclick = ()=>{
+  if (mode === "demo" && !$("results").hidden) library();
+  else if (mode === "demo") modal.close();
+  else home();
+};
+modal.oncancel = event=>{if(mode === "done") event.preventDefault();};
+document.addEventListener("visibilitychange",()=>{
+  last = performance.now();
+  if (document.hidden) pause();
+});
+window.addEventListener("pagehide",()=>{if(mode==="play" && !modal.open) saveResult();});
+function resize() { city.resize(); city.draw(state); }
+window.addEventListener("resize",resize);
+resize();
+layout();
+
+// Накопитель переводит время браузера в целые шаги модели.
+// После переключения вкладок не пытаемся быстро отыграть пропущенную паузу.
+function frame(now) {
+  if (!modal.open && !document.hidden && mode !== "done") {
+    elapsed += Math.min(0.25, Math.max(0, now - last) / 1000) * speed;
+    let changed = false;
+    while (elapsed >= config.step) {
+      tick(state,mode==="demo" ? "normal" : pilot ? "hard" : false);
+      if (mode === "play") {
+        tick(cyclic,"normal");
+        tick(adaptive,"hard");
+        if(pilot) autoTicks++;
+      }
+      elapsed -= config.step;
+      changed = true;
+      if (mode === "play" && duration && state.ticks >= duration / config.step) {
+        finish();
+        break;
+      }
+      if(mode==="play" && state.ticks%Math.round(saveInterval/config.step)===0) saveResult();
+    }
+    if (changed) refresh();
+    city.draw(state, mode === "done" ? 1 : elapsed / config.step);
+  }
+  last = now;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
