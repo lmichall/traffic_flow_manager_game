@@ -11,6 +11,40 @@ function scene(id){
   return T.startFrom(T.create(plan(id).frames[0].slice(1),turns));
 }
 
+test("У каждого события есть подпись и источник на карте",()=>{
+  for(const item of S.list) for(let t=0;t<item.seconds;t++){
+    const flow=S.demand(item,t,123);
+    if(!flow?.message) continue;
+    assert.ok(flow.label && flow.sources.length && flow.sources.every(i=>[0,1,2,3].includes(i)));
+  }
+  assert.deepEqual(at("train",60).sources,[1]);
+  assert.deepEqual(at("evening",60).sources,[1,3]);
+  assert.deepEqual(at("wave",0).sources,[0]);
+});
+
+test("Пассажиры станции расходятся по трём улицам без скачков на углах",()=>{
+  const s=scene("train");
+  s.walkers=[];
+  for(const lane of s.lanes) lane.cars=[];
+  const sides=new Set(),positions=new Map();
+  // Переводим координаты пешехода из локальных осей в общую плоскость.
+  const point=w=>[[w.x,w.y],[-w.y,w.x],[-w.x,-w.y],[w.y,-w.x]][w.side];
+  for(let i=0;i<240/T.config.step;i++){
+    const t=i*T.config.step;
+    if(t<30) S.apply(s,at("train",60+Math.floor(t)),turns,T.config);
+    else s.foot.next=1e6;
+    for(const lane of s.lanes) lane.rate=0;
+    T.tick(s,"normal");
+    for(const w of s.walkers){
+      const p=point(w),prev=positions.get(w);
+      if(prev) assert.ok(Math.hypot(p[0]-prev[0],p[1]-prev[1])<=w.pace*T.config.step+.0001);
+      positions.set(w,p);
+      if(w.stage==="leave") sides.add(w.side);
+    }
+  }
+  for(const side of [0,2,3]) assert.ok(sides.has(side));
+});
+
 test("Утренний пик растёт плавно, вечером меняется основное направление",()=>{
   assert.equal(at("morning",30).rates[0],650);
   assert.equal(at("morning",180).rates[0],1450);

@@ -500,7 +500,18 @@ const Traffic = (() => {
     const kinds=["man","woman","elder","child","couple","hand","pram","woman","man"];
     const kind=random(f)<config.roverShare ? "rover" : kinds[Math.floor(random(f)*kinds.length)];
     const pace=kind==="elder" ? 1.05 : kind==="rover" ? 1.65 : 1.24+random(f)*.4;
-    return walker(side,dir,kind,distance,pace,random(f)<config.secondCrossing);
+    // Один выбор на всю группу. В обоих вариантах расходуем одно случайное
+    // число, чтобы смена маршрута не меняла состав следующих прибытий.
+    const draw=random(f);
+    if(!f.routes) return walker(side,dir,kind,distance,pace,draw<config.secondCrossing);
+    const {straight,sideStreet,twoCrossings}=f.routes;
+    const percent=draw*100;
+    const w=walker(side,dir,kind,distance,pace);
+    // Прямой путь сначала огибает ближний угол и пересекает боковую улицу.
+    if(percent<straight) w.stage="bypass";
+    w.second=percent>=straight+sideStreet && percent<straight+sideStreet+twoCrossings;
+    w.turnOut=percent<straight+sideStreet+twoCrossings;
+    return w;
   }
   function initialWalkers() {
     const group=[
@@ -679,7 +690,17 @@ const Traffic = (() => {
       if(w.stage==="wait" || w.stage==="cross") w.inReport=true;
       w.delay??=0;
       w.moving=w.stage!=="wait";
-      if(w.stage==="approach") {
+      if(w.stage==="bypass") {
+        // Доходим до угла по исходному тротуару. Меняем оси координат,
+        // оставляя группу в том же месте перед соседней зеброй.
+        if(walkTo(w,-10.35,-w.dir*10.35)) {
+          w.side=(w.side+w.dir+4)%4;
+          w.angle-=w.dir*Math.PI/2;
+          w.y=-w.y;
+          w.dir=-w.dir;
+          w.stage="approach";
+        }
+      } else if(w.stage==="approach") {
         if(walkTo(w,strip,-w.dir*10.35)) w.stage="kerb";
       } else if(w.stage==="kerb") {
         if(walkTo(w,strip,curb)) w.stage="wait";
@@ -716,14 +737,21 @@ const Traffic = (() => {
         delete w.track;
         delete w.scale;
         delete w.wide;
-        w.stage=w.second?"corner":"leave";
+        w.stage=w.second || w.turnOut ? "corner" : "leave";
       } else if(w.stage==="corner" && walkTo(w,-10.35,w.dir*10.35)) {
         // Поворот местной системы на 90° оставляет человека в той же
         // точке экрана. Ко второй зебре он идёт уже по соседнему тротуару.
         w.side=(w.side-w.dir+4)%4;
         [w.x,w.y]=[-w.dir*w.y,w.dir*w.x];
-        w.second=false;
-        w.stage="approach";
+        w.angle+=w.dir*Math.PI/2;
+        if(w.second) {
+          w.second=false;
+          w.stage="approach";
+        } else {
+          // После последнего перехода продолжаем путь по новому тротуару.
+          w.dir=-w.dir;
+          w.stage="leave";
+        }
       } else if(w.stage==="leave" && walkTo(w,-entry,w.dir*10.35)) continue;
       remaining.push(w);
     }

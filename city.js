@@ -190,7 +190,7 @@ function createCity(canvas) {
         for(let k=0;k<4;k++) line(-j+.2+k*.26,5.85,-j+.2+k*.26,6.2,.06,"#899694");
       }
     });
-    // Терраса автокафе слева вверху. Вывеска на фасаде над зонтиками.
+    // Терраса кафе слева вверху. Вывеска на фасаде над зонтиками.
     box(-50,-24,37,11.4,.5,"#dbcbac");
     for(let j=0;j<6;j++) umbrella(-16-j*5.7,-18.45);
     roof(-50,-41,36,18,"#7eaaa7");
@@ -496,9 +496,8 @@ function createCity(canvas) {
     });
     // На узком экране кнопка направления занимает часть фасада.
     sign("МАГАЗИН",15,narrow ? (h<=700 ? -26.65 : scale<8 ? -33.5 : -29) : -27.5,13);
-    sign("АВТОКАФЕ",cafeLeft,-26.65,13);
-    const labelWidth=Math.min(16.6,x/scale-17.8);
-    sign("БИЗНЕС-ЦЕНТР",-16.3-labelWidth,13.1,labelWidth);
+    sign("КАФЕ",cafeLeft+2.5,-26.65,8);
+    sign("Б/Ц",-22.8,13.1,6.5);
     if (logo.naturalWidth) {
       const height=narrow ? 1.95 : 2.45;
       const top=14.85-height/2;

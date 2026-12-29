@@ -7,6 +7,8 @@ const {config, tick, stats, create, startFrom, select} = Traffic;
 // одного выпуска имеют общий номер, чтобы браузер обновил и модель, и стили.
 const gameVersion=new URL(document.currentScript.src).searchParams.get("v");
 $("version").textContent="v"+gameVersion+" · Детекторы "+Traffic.detectorVersion;
+// Время показа сообщения и стрелок на карте в реальных секундах.
+const eventSeconds=5;
 const speeds = [1, 2, 5]; // Доступные множители игрового времени.
 // Интервал сохранения в игровых секундах, целое число больше нуля.
 // 10 чаще обновляет историю, 60 уменьшает число записей в хранилище.
@@ -30,7 +32,7 @@ let state = create(rates), original, cyclic, adaptive;
 // Обычный день и свои настройки продолжают заставку. Испытания начинают
 // с фиксированной расстановки, чтобы время выбора не влияло на результат.
 let plan=Scenarios.list[0], scenarioSeed=0, flowSecond=-1, eventUntil=0;
-const custom={id:"custom",version:1,title:"Свой сценарий"};
+const custom={id:"custom",version:1,title:"Свой сценарий",question:"Сам настроил. Справишься?"};
 let demoTicks=0;
 
 function choosePlan(item,seconds=item.seconds) {
@@ -52,8 +54,19 @@ function updateFlow() {
   if(flow.message) {
     put($("event"),flow.message);
     $("event").hidden=false;
+    // Номер въезда совпадает с порядком в настройках. Полный текст уже
+    // озвучивается под таймером, поэтому подписи на карте декоративные.
+    const markers=$("sources");
+    markers.replaceChildren();
+    for(const side of flow.sources) {
+      const badge=document.createElement("span");
+      badge.dataset.side=side;
+      badge.textContent=flow.label+" "+["→","↓","←","↑"][side];
+      markers.append(badge);
+    }
+    markers.hidden=false;
     // Отмеряем время чтения независимо от ускорения симуляции.
-    eventUntil=performance.now()+4000;
+    eventUntil=performance.now()+eventSeconds*1000;
   }
 }
 let pilot=false, autoTicks=0, sessionId, previousRecords;
@@ -109,8 +122,9 @@ function refresh() {
 
 function layout() {
   const demo = mode === "demo";
-  put($("chosen"),plan.title+(plan.id==="city" && !duration ? " · ∞" : ""));
-  $("event").hidden=true;
+  put($("challenge"),plan.question);
+  put($("chosen"),plan.title+" · "+(duration ? duration/60+" мин" : "∞"));
+  $("event").hidden=$("sources").hidden=true;
   for (const id of ["auto","intro","archive"]) $(id).hidden = !demo;
   for (const id of ["controls","clock","pause","pilot","loss","hint"]) $(id).hidden = demo;
   // Ускорение заставки не должно отнимать первые секунды новой партии.
@@ -163,14 +177,14 @@ function show(kind) {
   $("finish-actions").hidden=!report;
   $("replay").hidden=$("replay-info").hidden=!archived;
   $("record-form").hidden=true;
-  $("close").className=report || kind==="options" || kind==="scenarios" ? "secondary" : "minor";
+  $("close").className=report || ["options","scenarios","library"].includes(kind) ? "secondary" : "minor";
   if(report) $("finish-actions").append($("again"),$("close"));
   else $(kind==="options" ? "option-actions" : "footer-actions").append($("close"));
   if(kind==="pause") $("pause-actions").append($("again"));
   $("again").hidden = mode==="demo";
   $("backup").hidden = !Records.warning;
   notice(kind==="options" ? "" : Records.warning);
-  put($("close"), kind==="options" ? "Отмена" : mode==="demo" ?
+  put($("close"), kind==="options" ? "Отмена" : kind==="library" ? "Назад" : mode==="demo" ?
     (kind==="results" ? "К истории" : "Закрыть") : "На стартовый экран");
   if (!modal.open) modal.showModal();
   modal.scrollTop=0;
@@ -277,7 +291,11 @@ function prepareReplay(result) {
   const seconds=result.planned ?? result.duration;
   const supported=Array.from($("duration").options).some(o=>+o.value===seconds);
   const saved=result.scenario;
-  const match=saved ? [...Scenarios.list,custom].find(p=>p.id===saved.id && p.version===saved.version) : custom;
+  // В первой версии электрички пассажиры чаще возвращались к станции.
+  // Сохраняем исходные маршруты для повторов из старого архива.
+  const legacyTrain=saved?.id==="train" && saved.version===1;
+  const match=legacyTrain ? {...Scenarios.list.find(p=>p.id==="train"),version:1,routes:undefined} :
+    saved ? [...Scenarios.list,custom].find(p=>p.id===saved.id && p.version===saved.version) : custom;
   if(!match) {
     $("replay").disabled=true;
     put($("replay-info"),"Этот выпуск сценария недоступен. Результаты сохранены.");
@@ -383,10 +401,18 @@ function library() {
     button.onclick=()=>displayResult(r);
     box.append(button);
   }
-  $("export").disabled=!Records.list.length;
+  $("clear-history").disabled=$("export").disabled=!Records.list.length;
   show("library");
 }
 $("archive").onclick=library;
+$("clear-history").onclick=()=>{
+  const count=Records.list.length;
+  if(!count || !confirm("Удалить все сохранённые партии в этом браузере ("+count+")? "+
+    "Отменить удаление нельзя. Скачанные файлы истории сохранятся.")) return;
+  const cleared=Records.clear();
+  library();
+  if(cleared) notice("История партий очищена.");
+};
 $("info").onclick=()=>{
   $("terms").open=false;
   show("about");
@@ -619,7 +645,7 @@ function frame(now) {
     if (changed) refresh();
     city.draw(state, mode === "done" ? 1 : elapsed / config.step);
   }
-  if(!$("event").hidden && performance.now()>=eventUntil) $("event").hidden=true;
+  if(!$("event").hidden && performance.now()>=eventUntil) $("event").hidden=$("sources").hidden=true;
   last = now;
   requestAnimationFrame(frame);
 }

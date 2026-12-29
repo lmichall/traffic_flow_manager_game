@@ -161,6 +161,9 @@ test("Ошибка браузера не уничтожает текущие р�
   broken.merge([{id:1}]);
   assert.ok(broken.warning);
   assert.equal(broken.list.length,1);
+  assert.equal(broken.clear(),false);
+  assert.equal(broken.list.length,1);
+  assert.match(broken.warning,/очистить/);
   const damaged=load({getItem:()=>"{"});
   assert.ok(damaged.warning);
 });

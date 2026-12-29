@@ -5,21 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#a7c875">
   <title>Игра о городском движении</title>
-  <link rel="stylesheet" href="style.css?v=0.5.1">
-  <script defer src="settings.js?v=0.5.1"></script>
-  <script defer src="scenarios.js?v=0.5.1"></script>
-  <script defer src="traffic.js?v=0.5.1"></script>
-  <script defer src="city.js?v=0.5.1"></script>
-  <script defer src="records.js?v=0.5.1"></script>
-  <script defer src="results.js?v=0.5.1"></script>
-  <script defer src="game.js?v=0.5.1"></script>
+  <link rel="stylesheet" href="style.css?v=0.5.3">
+  <script defer src="settings.js?v=0.5.3"></script>
+  <script defer src="scenarios.js?v=0.5.3"></script>
+  <script defer src="traffic.js?v=0.5.3"></script>
+  <script defer src="city.js?v=0.5.3"></script>
+  <script defer src="records.js?v=0.5.3"></script>
+  <script defer src="results.js?v=0.5.3"></script>
+  <script defer src="game.js?v=0.5.3"></script>
 </head>
 <body>
   <canvas id="city" aria-label="Перекрёсток с четырьмя въездами. Состояние сигналов показано на кнопках направлений."></canvas>
   <main>
     <section class="panel intro" id="intro">
       <h1><span class="logo" aria-hidden="true"></span><span id="game-title"></span></h1>
-      <p>Сможешь управлять движением лучше светофора?</p>
+      <p id="challenge"></p>
       <div class="intro-actions">
         <button class="primary" id="play"><span class="play" aria-hidden="true"></span><span class="play-full">Попробовать</span><span class="play-short">Играть</span></button>
         <button id="info" aria-label="Об игре и условиях использования" title="Об игре и условиях использования">
@@ -47,6 +47,7 @@
         <svg viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="5"/></svg>
       </button>
     </div>
+    <div id="sources" aria-hidden="true" hidden></div>
     <div id="controls" hidden>
       <button id="horizontal" class="direction"><span>↔</span><em>Нажми для смены</em><strong>Влево и вправо</strong><small></small></button>
       <button id="vertical" class="direction"><span>↕</span><em>Нажми для смены</em><strong>Вверх и вниз</strong><small></small></button>
@@ -105,6 +106,7 @@ Zheblienok Mikhail (правообладатель) предоставляет �
       <div id="records"></div>
       <button id="export" class="secondary">Скачать свою историю</button>
       <button id="import" class="secondary">Загрузить свою историю из файла</button>
+      <button id="clear-history">Очистить свою историю</button>
       <input id="file" type="file" accept=".json,application/json" hidden>
     </div>
     <div id="options" hidden>
@@ -134,8 +136,8 @@ Zheblienok Mikhail (правообладатель) предоставляет �
     <p id="notice" role="status" hidden></p>
     <div id="results" hidden>
       <div class="verdicts">
-        <div><b id="cycle-label"></b><p class="verdict" id="verdict"></p><span id="cycle-extra"></span></div>
-        <div id="detector-result"><b id="detector-label"></b><p class="verdict" id="detector-verdict"></p><span id="detector-extra"></span></div>
+        <div><b id="cycle-label"></b><p class="verdict" id="verdict"></p><div class="extra" id="cycle-extra"></div></div>
+        <div id="detector-result"><b id="detector-label"></b><p class="verdict" id="detector-verdict"></p><div class="extra" id="detector-extra"></div></div>
       </div>
       <div id="awards" aria-label="Достижения"></div>
       <section id="queue-plot" hidden>
@@ -183,6 +185,7 @@ Zheblienok Mikhail (правообладатель) предоставляет �
         <summary>Как считаются показатели</summary>
         <p>Потери накапливаются даже у тех, кто ещё ждёт за границей участка. В них входят остановки и движение медленнее свободной скорости. У проехавших учитываются только машины, которые полностью освободили узел.</p>
         <p>Спрос складывается из пассажиров на старте и новых прибытий. Обслуженная доля показывает, сколько из них уже проехало. Водители учитываются отдельно от пассажиров.</p>
+        <p>В карточках «Пешеходы и роверы» считаются завершённые переходы. Две зебры на одном маршруте дают два перехода. Время ожидания складывается для всех пешеходов и роверов, включая тех, кто ещё стоит у перехода. Разница показывает ваш результат за вычетом результата автомата.</p>
         <p>Средние включают участников с нулевой задержкой. У пешехода складывается ожидание на обеих зебрах, сам человек считается один раз с момента подхода к первому переходу.</p>
         <p>95-й процентиль показывает, какую задержку не превысили как минимум 95% группы. Среди всех участников учитываем пассажиров, водителей, пешеходов и роверов. Прочерк означает, что подходящих участников пока нет.</p>
         <p>Зелёным выделен лучший показатель. Достижение даётся за преимущество над обоими автоматами. Расчёты выполняются до округления.</p>

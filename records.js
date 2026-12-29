@@ -178,6 +178,20 @@ const Records = (() => {
     list=list.filter(r=>r.id!==id);
     merge(before);
   }
+  // Удаляем только историю этой игры. При отказе браузера оставляем
+  // список в памяти, чтобы его можно было скачать или повторить попытку.
+  function clear() {
+    try {
+      localStorage.removeItem(key);
+      list=[];
+      blocked=false;
+      warning="";
+      return true;
+    } catch {
+      warning="Браузер не разрешил очистить историю. Проверьте доступ к хранилищу сайта.";
+      return false;
+    }
+  }
   function download() {
     const link=document.createElement("a");
     link.href=URL.createObjectURL(new Blob([JSON.stringify(list)],{type:"application/json"}));
@@ -185,5 +199,5 @@ const Records = (() => {
     link.click();
     setTimeout(()=>URL.revokeObjectURL(link.href),1000);
   }
-  return {get list(){return list;},get warning(){return warning;},limit,nameLimit,merge,rename,discard,parse,download};
+  return {get list(){return list;},get warning(){return warning;},limit,nameLimit,merge,rename,discard,clear,parse,download};
 })();

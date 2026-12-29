@@ -63,6 +63,40 @@ const Results=(()=>{
       el.dataset.change=Math.sign(delta)*goal;
       box.append(el);
     }
+    crossingSummary(box,user,other);
+  }
+
+  // Карточка показывает оба результата и разницу со стороны игрока.
+  // В старых записях может не быть одного или обоих показателей.
+  function crossingSummary(box,user,other) {
+    const pair=[user,other];
+    const table=document.createElement("table");
+    table.className="crossing-summary";
+    table.createCaption().textContent="Пешеходы и роверы";
+    const head=table.createTHead().insertRow();
+    for(const name of ["","Вы","Автомат","Разница"]) {
+      const cell=document.createElement("th");
+      cell.scope="col";
+      cell.textContent=name;
+      head.append(cell);
+    }
+    const body=table.createTBody();
+    function metric(name,get,goal) {
+      // Сравниваем видимые значения, чтобы одинаковые числа давали ничью.
+      const [a,b]=pair.map(side=>round(get(side)));
+      const delta=round(a-b), row=body.insertRow();
+      row.insertCell().textContent=name;
+      row.insertCell().textContent=format(a);
+      row.insertCell().textContent=format(b);
+      const change=row.insertCell();
+      change.textContent=signed(delta);
+      change.dataset.change=Math.sign(delta)*goal;
+    }
+    if(pair.every(s=>s.directions))
+      metric("Переходы",s=>total(s,"people")+total(s,"rovers"),1);
+    if(pair.every(s=>Number.isFinite(s.walkDelay) && Number.isFinite(s.roverDelay)))
+      metric("Ожидание, мин",s=>(s.walkDelay+s.roverDelay)/60,-1);
+    if(body.rows.length) box.append(table);
   }
 
   // goal=1 — лучше больше, -1 — лучше меньше, 0 — справочная строка.

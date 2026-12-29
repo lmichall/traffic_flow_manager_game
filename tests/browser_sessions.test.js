@@ -74,6 +74,7 @@ test("Пауза, сохранение, помощь автомата и час 
     await p.selectOption("#duration",duration);
     assert.equal(await p.locator("#difficulty").count(),0);
     await click("apply");
+    assert.equal(await text("challenge"),"Сам настроил. Справишься?");
     await click("play");
     await click("speed");
     await click("speed");
@@ -85,6 +86,24 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.ok(await p.evaluate(()=>[...document.querySelectorAll("script[src],link[rel=stylesheet]")]
     .every(el=>new URL(el.src || el.href).searchParams.get("v")===gameVersion)));
   assert.equal(await p.evaluate(()=>duration),180);
+  assert.equal(await text("chosen"),"Обычный день · 3 мин");
+  assert.equal(await text("intro p"),"Сможешь управлять движением?");
+  for(const [id,question] of Object.entries({
+    "day": "Сможешь управлять движением?",
+    "morning": "Все успеют на работу?",
+    "evening": "Поможешь городу добраться домой?",
+    "left": "Кому уступить дорогу?",
+    "bus": "Кому дать зелёный?",
+    "wave": "Сможешь поймать волну?",
+    "train": "Все успеют на пересадку?",
+    "city": "Сколько продержишься?"
+})) {
+    await click("choose");
+    await p.locator('[data-scenario="'+id+'"]').dispatchEvent("click");
+    assert.equal(await text("challenge"),question);
+  }
+  await click("choose");
+  await p.locator('[data-scenario="day"]').dispatchEvent("click");
   await click("choose");
   await click("settings");
   await p.selectOption("#duration","120");
@@ -264,6 +283,36 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.ok(Number.isInteger(final[0].demoTicks));
   assert.ok((await text("summary")).includes(version));
   assert.deepEqual(final[0].detectors,final[0].player);
+  assert.deepEqual(await p.locator("#detector-extra tbody [data-change]").allTextContents(),["0","0"]);
+  // Пешеходы и роверы учитываются вместе, знак ожидания обратен знаку переходов.
+  await p.evaluate(()=>{
+    const r=structuredClone(Records.list[0]);
+    [r.player,r.auto,r.detectors].forEach((side,i)=>{
+      for(const row of side.directions) row.people=row.rovers=0;
+      side.directions[1].people=[7,5,9][i];
+      side.directions[2].rovers=[3,2,4][i];
+      side.walkDelay=[90,120,60][i];
+      side.roverDelay=[30,60,15][i];
+    });
+    displayResult(r);
+  });
+  const compare=async id=>p.locator("#"+id+"-extra tbody tr").evaluateAll(rows=>
+    rows.map(r=>[...Array.from(r.cells,c=>c.textContent),r.cells[3].dataset.change]));
+  assert.deepEqual(await compare("cycle"),[
+    ["Переходы","10","7","+3","1"],["Ожидание, мин","2","3","-1","1"]]);
+  assert.deepEqual(await compare("detector"),[
+    ["Переходы","10","13","-3","-1"],["Ожидание, мин","2","1,3","+0,7","-1"]]);
+  await p.evaluate(()=>{
+    const r=structuredClone(Records.list[0]);
+    for(const side of [r.player,r.auto,r.detectors]){
+      delete side.directions;
+      delete side.walkDelay;
+      delete side.roverDelay;
+      delete side.metrics;
+    }
+    displayResult(r);
+  });
+  assert.equal(await p.locator(".crossing-summary").count(),0);
   // Разница в 108 пассажиро-секунд выводится крупным зелёным текстом.
   const win=await p.evaluate(()=>{
     const r=structuredClone(Records.list[0]);
@@ -409,5 +458,31 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.equal(await p.evaluate(()=>plan.id),"wave");
   await advance(2);
   assert.match(await text("event"),/Соседний светофор/);
+  assert.equal(await p.evaluate(()=>eventSeconds),5);
+  assert.match(await text("sources"),/Выпуск машин/);
+  assert.ok(await p.isVisible('#sources [data-side="0"]'));
+  await advance(24);
+  assert.match(await text("sources"),/Пауза потока/);
+  await click("pause");
+  await click("save-exit");
+  await click("archive");
+  assert.equal(await text("close"),"Назад");
+  assert.ok(await p.locator("#close").evaluate(el=>el.classList.contains("secondary")));
+  const before=await records();
+  p.once("dialog",d=>d.dismiss());
+  await click("clear-history");
+  assert.deepEqual(await records(),before);
+  await p.evaluate(()=>localStorage.setItem("other","ok"));
+  p.once("dialog",d=>d.accept());
+  await click("clear-history");
+  await p.reload();
+  await click("archive");
+  assert.equal(await records(),null);
+  assert.equal(await p.evaluate(()=>localStorage.getItem("other")),"ok");
+  assert.ok(await p.isDisabled("#clear-history"));
+  await click("close");
+  await click("choose");
+  await click("endless");
+  assert.equal(await text("chosen"),"Город не спит · ∞");
   assert.deepEqual(errors,[]);
 });
