@@ -3,6 +3,7 @@
 /*
 !/.gitignore
 !/AGENTS.md
+/scenario_guide.html
 !/README.md
 !/LICENSE
 !/AUTHORS.md
@@ -11,6 +12,7 @@
 !/index.html
 !/style.css
 !/settings.js
+!/scenarios.js
 !/traffic.js
 !/city.js
 !/game.js
@@ -46,6 +48,7 @@
 !/tests/junction.test.js
 !/tests/metrics.test.js
 !/tests/records.test.js
+!/tests/scenarios.test.js
 !/tests/streets.test.js
 !/tests/traffic.test.js
 !/tests/turn_gaps.test.js

@@ -30,6 +30,12 @@ test("Пауза, сохранение, помощь автомата и час 
   // последняя буква первого слова раньше переносилась на вторую строку.
   for(const [width,height] of [[1920,1080],[1366,768],[390,844],[768,1024]]){
     await p.setViewportSize({width,height});
+    await p.evaluate(()=>resize());
+    assert.ok(await p.isVisible("#auto"));
+    assert.ok(await p.evaluate(()=>{
+      const a=$("archive").getBoundingClientRect(), title=$("game-title").getBoundingClientRect();
+      return a.right<=innerWidth && a.top<innerHeight/4 && a.left>=title.right;
+    }),"История вверху справа при ширине "+width);
     assert.ok(await p.evaluate(()=>{
       const title=$("game-title"), old=title.textContent;
       title.textContent="(Про)движение города";
@@ -58,6 +64,7 @@ test("Пауза, сохранение, помощь автомата и час 
     },seconds);
   }
   async function startGame(duration) {
+    await click("choose");
     await click("settings");
     await p.selectOption("#duration",duration);
     assert.equal(await p.locator("#difficulty").count(),0);
@@ -73,6 +80,7 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.ok(await p.evaluate(()=>[...document.querySelectorAll("script[src],link[rel=stylesheet]")]
     .every(el=>new URL(el.src || el.href).searchParams.get("v")===gameVersion)));
   assert.equal(await p.evaluate(()=>duration),180);
+  await click("choose");
   await click("settings");
   await p.selectOption("#duration","120");
   await click("defaults");
@@ -202,7 +210,7 @@ test("Пауза, сохранение, помощь автомата и час 
   await click("pause");
   assert.equal((await records()).length,2);
   await click("discard");
-  assert.ok(await p.isVisible("#settings"));
+  assert.ok(await p.isVisible("#choose"));
   await p.reload();
   assert.deepEqual(await records(),list);
   await startGame("0");
@@ -326,6 +334,7 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.equal(await p.locator(".band").count(),4);
   await click("close");
   assert.ok(await p.isVisible("#play"));
+  await click("choose");
   await click("settings");
   assert.equal(await text("close"),"Отмена");
   assert.equal(await text("defaults"),"Восстановить по умолчанию");
@@ -346,5 +355,23 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.ok(await p.evaluate(()=>mode==="play" && state.ticks>0));
   await p.evaluate(()=>{finish(); modal.close();});
   await p.waitForSelector("#play",{timeout:3000});
+  await click("choose");
+  assert.equal(await p.locator("[data-scenario]").count(),8);
+  await p.locator('[data-scenario="wave"]').dispatchEvent("click");
+  await click("play");
+  await advance(2);
+  assert.match(await text("event"),/Соседний светофор/);
+  assert.match(await text("horizontal"),/Нажми/);
+  await p.locator("#horizontal em").dispatchEvent("click",{bubbles:true});
+  assert.equal(await p.evaluate(()=>state.request),0);
+  await click("pause");
+  await click("save-exit");
+  assert.equal((await records())[0].scenario.id,"wave");
+  await click("archive");
+  await p.locator("#records button").first().dispatchEvent("click");
+  await click("replay");
+  assert.equal(await p.evaluate(()=>plan.id),"wave");
+  await advance(2);
+  assert.match(await text("event"),/Соседний светофор/);
   assert.deepEqual(errors,[]);
 });

@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#a7c875">
   <title>Игра о городском движении</title>
-  <link rel="stylesheet" href="style.css?v=0.4.1">
-  <script defer src="settings.js?v=0.4.1"></script>
-  <script defer src="traffic.js?v=0.4.1"></script>
-  <script defer src="city.js?v=0.4.1"></script>
-  <script defer src="records.js?v=0.4.1"></script>
-  <script defer src="results.js?v=0.4.1"></script>
-  <script defer src="game.js?v=0.4.1"></script>
+  <link rel="stylesheet" href="style.css?v=0.5.0">
+  <script defer src="settings.js?v=0.5.0"></script>
+  <script defer src="scenarios.js?v=0.5.0"></script>
+  <script defer src="traffic.js?v=0.5.0"></script>
+  <script defer src="city.js?v=0.5.0"></script>
+  <script defer src="records.js?v=0.5.0"></script>
+  <script defer src="results.js?v=0.5.0"></script>
+  <script defer src="game.js?v=0.5.0"></script>
 </head>
 <body>
   <canvas id="city" aria-label="Перекрёсток с четырьмя въездами. Состояние сигналов показано на кнопках направлений."></canvas>
@@ -25,11 +26,13 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.2"/></svg>
         </button>
       </div>
-      <small id="version"></small>
+      <button id="choose" aria-haspopup="dialog"><span>Сценарий</span><strong id="chosen"></strong></button>
+      <div id="intro-footer"><small id="version"></small></div>
     </section>
     <div id="clock" class="panel" hidden>
       <div class="tiny" id="clock-label">Осталось</div>
       <b id="time">03:00</b>
+      <span id="event" role="status" hidden></span>
       <small id="opponent"></small>
       <small id="detector-count"></small>
     </div>
@@ -43,13 +46,10 @@
       <button class="round" id="pause" hidden aria-label="Пауза">
         <svg viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="5"/></svg>
       </button>
-      <button class="round" id="settings" aria-label="Настройки потока">
-        <svg viewBox="0 0 24 24"><path d="M3 7h6m4 0h8M3 17h9m4 0h5"/><circle cx="10" cy="7" r="2.7"/><circle cx="15" cy="17" r="2.7"/></svg>
-      </button>
     </div>
     <div id="controls" hidden>
-      <button id="horizontal" class="direction"><span>↔</span><strong>Влево и вправо</strong><small></small></button>
-      <button id="vertical" class="direction"><span>↕</span><strong>Вверх и вниз</strong><small></small></button>
+      <button id="horizontal" class="direction"><span>↔</span><em>Нажми для смены</em><strong>Влево и вправо</strong><small></small></button>
+      <button id="vertical" class="direction"><span>↕</span><em>Нажми для смены</em><strong>Вверх и вниз</strong><small></small></button>
     </div>
     <section class="panel stats" aria-label="Показатели движения">
       <div><span>В очереди</span><b id="queue"></b><small>ТС</small></div>
@@ -64,8 +64,13 @@
       <h2 id="heading"></h2>
       <button id="dismiss" type="button" aria-label="Закрыть окно">×</button>
     </header>
+    <section id="scenarios" hidden>
+      <button id="settings" class="secondary">Настроить свой</button>
+      <div id="choices"></div>
+    </section>
     <section id="about" hidden>
       <p><strong>Zheblienok Mikhail</strong> — автор идеи, разработчик и правообладатель игры.</p>
+      <a class="source" href="https://github.com/lmichall/traffic_flow_manager_game" target="_blank" rel="noopener noreferrer">Репозиторий проекта на GitHub ↗</a>
       <details id="terms">
         <summary>Условия использования</summary>
         <div>Условия использования игры «(Про)движение города»

@@ -1,0 +1,67 @@
+// Проверяем сценарии без браузера. Из корня проекта запустите
+// node --test tests/scenarios.test.js. Файлы игрока не используются.
+const test=require("node:test");
+const assert=require("node:assert/strict");
+const T=require("./control_model");
+const S=require("../scenarios");
+const plan=id=>S.list.find(p=>p.id===id);
+const at=(id,t,seed=1)=>S.demand(plan(id),t,seed);
+const turns=T.defaultTurns();
+function scene(id){
+  return T.startFrom(T.create(plan(id).frames[0].slice(1),turns));
+}
+
+test("Утренний пик растёт плавно, вечером меняется основное направление",()=>{
+  assert.equal(at("morning",30).rates[0],650);
+  assert.equal(at("morning",180).rates[0],1450);
+  assert.ok(at("evening",0).rates[0]>at("evening",0).rates[1]);
+  assert.ok(at("evening",299).rates[0]<at("evening",299).rates[1]);
+});
+test("Временные изменения завершаются, маршрут уже прибывшей машины сохраняется",()=>{
+  const s=scene("left");
+  const change=(id,t)=>S.apply(s,at(id,t),turns,T.config);
+  const c=s.lanes[0].cars[0],turn=c.turn;
+  change("left",25);
+  assert.equal(s.lanes[0].left,.55);
+  assert.equal(c.turn,turn);
+  change("left",130);
+  assert.equal(s.lanes[0].left,turns[0][1]/100);
+  change("bus",15);
+  assert.equal(s.lanes[1].busShare,.4);
+  change("train",60);
+  assert.equal(s.foot.interval,.65);
+  assert.equal(s.foot.side,1);
+  change("train",90);
+  assert.equal(s.foot.interval,T.config.walkInterval);
+  assert.equal(s.foot.side,undefined);
+});
+test("В городе повторяется выбранная серия, соседние события различаются",()=>{
+  const series=seed=>Array.from({length:20},(_,i)=>at("city",45*(i+1),seed).message);
+  assert.deepEqual(series(5),series(5));
+  assert.notDeepEqual(series(5),series(42));
+  assert.ok(series(42).every((m,i,a)=>m && m!==a[i-1]));
+});
+test("За три минуты три группы по десять машин, спрос одинаков при разном управлении",()=>{
+  const a=scene("wave"),b=scene("wave");
+  const arrivals=[0,0,0];
+  let prev=-1;
+  for(let i=0;i<180/T.config.step;i++){
+    const t=Math.floor(i*T.config.step);
+    if(t!==prev){
+      const flow=at("wave",t);
+      for(const s of [a,b]) S.apply(s,flow,turns,T.config);
+      prev=t;
+    }
+    const before=a.lanes[0].seed;
+    T.tick(a,false);
+    T.tick(b,"hard");
+    if(before!==a.lanes[0].seed){
+      assert.ok(t%60<25);
+      arrivals[Math.floor(t/60)]++;
+    }
+  }
+  assert.deepEqual(arrivals,[10,10,10]);
+  assert.deepEqual(a.lanes.map(l=>l.seed),b.lanes.map(l=>l.seed));
+  assert.equal(a.foot.seed,b.foot.seed);
+  assert.equal(T.report(a).metrics.arrived,T.report(b).metrics.arrived);
+});

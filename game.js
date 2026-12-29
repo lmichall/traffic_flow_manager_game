@@ -27,7 +27,35 @@ const defaultRound=$("duration").querySelector("option[selected]");
 let rates = config.rates.slice(), turns = Traffic.defaultTurns(), duration = Number(defaultRound.value);
 $("duration").value=defaultRound.value;
 let state = create(rates), original, cyclic, adaptive;
+// Обычный день и свои настройки продолжают заставку. Испытания начинают
+// с фиксированной расстановки, чтобы время выбора не влияло на результат.
+let plan=Scenarios.list[0], scenarioSeed=0, flowSecond=-1, eventUntil=0;
+const custom={id:"custom",version:1,title:"Свой сценарий"};
 let demoTicks=0;
+
+function choosePlan(item,seconds=item.seconds) {
+  plan=item;
+  duration=seconds;
+  rates=item.frames ? item.frames[0].slice(1) : config.rates.slice();
+  turns=Traffic.defaultTurns();
+  home();
+}
+
+// Меняем спрос раз в модельную секунду до обновления всех трёх копий.
+// Каждый участник соревнования получает один и тот же поток независимо от очереди.
+function updateFlow() {
+  const second=Math.floor(state.ticks*config.step);
+  if(second===flowSecond) return;
+  flowSecond=second;
+  const flow=Scenarios.demand(plan,second,scenarioSeed);
+  for(const copy of [state,cyclic,adaptive]) Scenarios.apply(copy,flow,turns,config);
+  if(flow.message) {
+    put($("event"),flow.message);
+    $("event").hidden=false;
+    // Отмеряем время чтения независимо от ускорения симуляции.
+    eventUntil=performance.now()+4000;
+  }
+}
 let pilot=false, autoTicks=0, sessionId, previousRecords;
 // Смена названия не затрагивает ключ локального архива партий.
 $("game-title").textContent=config.title.trim();
@@ -68,18 +96,23 @@ function refresh() {
     if (button.dataset.state !== tag) button.dataset.state = tag;
     const status = open ? (state.request===null ? "Закрыть" : "Сейчас") :
       next ? "Далее" : green ? "Открыть" : "Смена";
+    put(button.querySelector("em"),!green || state.request!==null ? "Смена сигнала" :
+      pilot ? "Взять управление" : "Нажми для смены");
     put(button.querySelector("small"), status + " · " + (counts[axis] + counts[axis+2]) + " ТС");
   });
   const min = Math.max(0, Math.ceil(config.green - state.age));
   put($("hint"), !green ? (state.phase === "yellow" ? "Жёлтый сигнал" : "Освобождаем перекрёсток")
     : state.request !== null ? (min ? "Смена через " + min + " с" : "Завершаем проезд")
     : pilot ? "Автоуправление по детекторам"
-    : "Нажмите зелёную или красную кнопку");
+    : "");
+  $("hint").hidden=!$("hint").textContent;
 }
 
 function layout() {
   const demo = mode === "demo";
-  for (const id of ["auto","intro","settings","archive"]) $(id).hidden = !demo;
+  put($("chosen"),plan.title+(plan.id==="city" && !duration ? " · ∞" : ""));
+  $("event").hidden=true;
+  for (const id of ["auto","intro","archive"]) $(id).hidden = !demo;
   for (const id of ["controls","clock","pause","speed","pilot","loss","hint"]) $(id).hidden = demo;
   speed = 1;
   put($("speed"), "×1");
@@ -90,7 +123,12 @@ function layout() {
 
 // Время ожидания на заставке не засчитывается. Для повтора сохраняется
 // исходный кадр, включая остаток текущей фазы и очередь за экраном.
-function start(replay) {
+function start(replay,seed) {
+  flowSecond=-1;
+  if(!replay) {
+    scenarioSeed=seed ?? (plan.id==="city" ? Math.floor(Math.random()*4294967296) : 0);
+    if(plan.frames) state=create(rates,turns);
+  }
   if (!replay) {
     // Число шагов заставки позволяет восстановить момент старта при разборе партии.
     demoTicks=state.ticks;
@@ -116,8 +154,8 @@ function home() {
 }
 
 function show(kind) {
-  put($("heading"), {about:config.title,options:"Настроить движение",results:"Итоги партии",pause:"Пауза",library:"История партий"}[kind]);
-  for (const id of ["options","library","about"]) $(id).hidden=kind!==id;
+  put($("heading"), {scenarios:"Выберите сценарий",about:config.title,options:"Настроить движение",results:"Итоги партии",pause:"Пауза",library:"История партий"}[kind]);
+  for (const id of ["options","library","about","scenarios"]) $(id).hidden=kind!==id;
   $("instructions").hidden = $("pause-actions").hidden = kind!=="pause";
   $("results").hidden = kind!=="pause" && kind!=="results";
   $("close").hidden = kind==="pause";
@@ -147,6 +185,7 @@ function notice(text) {
 // партии новые проезды не должны менять уже записанные таблицы.
 function saveResult() {
   const result=structuredClone({id:sessionId,gameVersion,detectorVersion:Traffic.detectorVersion,demoTicks,duration:state.ticks*config.step,planned:duration,
+    scenario:{id:plan.id,title:plan.title,version:plan.version,seed:scenarioSeed},
     assisted:autoTicks*config.step,rates,turns,player:Traffic.report(state),auto:Traffic.report(cyclic),detectors:Traffic.report(adaptive)});
   if(state.ticks) Records.merge([result]);
   return result;
@@ -237,19 +276,28 @@ function verdict(node,player,auto) {
 function prepareReplay(result) {
   const seconds=result.planned ?? result.duration;
   const supported=Array.from($("duration").options).some(o=>+o.value===seconds);
+  const saved=result.scenario;
+  const match=saved ? [...Scenarios.list,custom].find(p=>p.id===saved.id && p.version===saved.version) : custom;
+  if(!match) {
+    $("replay").disabled=true;
+    put($("replay-info"),"Этот выпуск сценария недоступен. Результаты сохранены.");
+    return;
+  }
   const possible=result.rates.every(rate=>rate<=1500);
   $("replay").disabled=!possible;
   put($("replay-info"),possible ?
-    "Новая партия с теми же потоками. Начальная расстановка может отличаться."+
+    (match.frames ? "Повторим сценарий с тем же порядком событий." :
+      "Новая партия с теми же потоками. Начальная расстановка может отличаться.")+
     (!result.turns ? " Доли поворотов не сохранены, применим стандартные." : "")+
     (!supported ? " Время раунда — "+defaultRound.textContent+"." : "") :
     "Для повтора нужны потоки не более 1500 ТС/ч на каждом въезде.");
   $("replay").onclick=()=>{
+    plan=match;
     rates=result.rates.slice();
     turns=result.turns ? structuredClone(result.turns) : Traffic.defaultTurns();
     duration=supported ? seconds : +defaultRound.value;
     state=create(rates,turns);
-    start(false);
+    start(false,saved?.seed);
   };
 }
 
@@ -271,8 +319,9 @@ function displayResult(result,kind="results") {
   }
   const help=result.assisted ? " · Автоуправление "+(both || oldDetector ? "по детекторам" : "по циклам")+
     " — "+timeText(result.assisted) : "";
-  put($("summary"),new Date(result.id).toLocaleString("ru-RU")+help+
-    ". Поток слева, сверху, справа и снизу — "+result.rates.join(", ")+" ТС/ч. "+
+  const episode=result.scenario;
+  put($("summary"),(episode ? episode.title+" · v"+episode.version+" · " : "")+new Date(result.id).toLocaleString("ru-RU")+help+
+    ". Начальный поток слева, сверху, справа и снизу — "+result.rates.join(", ")+" ТС/ч. "+
     (result.gameVersion ? "Игра v"+result.gameVersion+" · Детекторы "+result.detectorVersion : "Версия не записана."));
 
   const columns=participants.map(([,side])=>side);
@@ -324,9 +373,9 @@ function library() {
   if (!Records.list.length) box.textContent="Сохранённых партий пока нет.";
   for (const r of Records.list) {
     const button=document.createElement("button");
-    if(r.name) {
+    if(r.name || r.scenario) {
       const title=document.createElement("strong");
-      title.textContent=r.name;
+      title.textContent=[r.name,r.scenario?.title].filter(Boolean).join(" · ");
       button.append(title);
     }
     button.append(new Date(r.id).toLocaleString("ru-RU")+" · "+playedText(r)+
@@ -415,9 +464,39 @@ function fill(values, percentages, seconds) {
   });
   $("duration").value=seconds;
 }
+// Карточка возвращает на живую заставку. Время задания идёт с «Попробовать».
+$("choose").onclick=()=>{
+  const choices=$("choices");
+  choices.replaceChildren();
+  $("settings").setAttribute("aria-pressed",String(plan===custom));
+  for(const item of Scenarios.list) {
+    const button=document.createElement("button");
+    button.dataset.scenario=item.id;
+    button.setAttribute("aria-pressed",String(item===plan && duration!==0));
+    for(const [tag,value] of [["strong",item.title],
+        ["small",item.seconds/60+" мин · Сложность "+item.level+" из 5"],["span",item.description]]) {
+      const part=document.createElement(tag);
+      part.textContent=value;
+      button.append(part);
+    }
+    button.onclick=()=>choosePlan(item);
+    choices.append(button);
+    if(item.id==="city") {
+      const endless=document.createElement("button");
+      endless.className="secondary";
+      endless.setAttribute("aria-pressed",String(item===plan && !duration));
+      endless.textContent="Город не спит · Без ограничения";
+      endless.id="endless";
+      endless.onclick=()=>choosePlan(item,0);
+      choices.append(endless);
+    }
+  }
+  show("scenarios");
+};
 $("settings").onclick = ()=>{fill(rates,turns,duration);show("options");};
 $("defaults").onclick = ()=>fill(config.rates,Traffic.defaultTurns(),defaultRound.value);
 $("apply").onclick = ()=>{
+  plan=custom;
   rates=inputs.map(el=>Number(el.rate.value));
   turns=inputs.map(el=>[+el.right.value,+el.left.value]);
   duration = Number($("duration").value);
@@ -491,7 +570,15 @@ document.addEventListener("visibilitychange",()=>{
   if (document.hidden) pause();
 });
 window.addEventListener("pagehide",()=>{if(mode==="play" && !modal.open) saveResult();});
-function resize() { city.resize(); city.draw(state); }
+function resize() {
+  // При повороте телефона сохраняем ту же подпись автоуправления.
+  // В узкой карточке помещаем её рядом с номером версии.
+  const target=matchMedia("(orientation:portrait) and (max-width:820px)").matches
+    ? $("intro-footer") : $("archive").parentElement;
+  if($("auto").parentElement!==target) target.prepend($("auto"));
+  city.resize();
+  city.draw(state);
+}
 window.addEventListener("resize",resize);
 resize();
 layout();
@@ -503,6 +590,7 @@ function frame(now) {
     elapsed += Math.min(0.25, Math.max(0, now - last) / 1000) * speed;
     let changed = false;
     while (elapsed >= config.step) {
+      if(mode==="play" && plan.frames) updateFlow();
       tick(state,mode==="demo" ? "normal" : pilot ? "hard" : false);
       if (mode === "play") {
         tick(cyclic,"normal");
@@ -520,6 +608,7 @@ function frame(now) {
     if (changed) refresh();
     city.draw(state, mode === "done" ? 1 : elapsed / config.step);
   }
+  if(!$("event").hidden && performance.now()>=eventUntil) $("event").hidden=true;
   last = now;
   requestAnimationFrame(frame);
 }

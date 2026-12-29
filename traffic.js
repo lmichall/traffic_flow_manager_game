@@ -467,13 +467,15 @@ const Traffic = (() => {
 
   // Поступившие машины ждут за границей участка, если въезд переполнен.
   function arrive(lane) {
-    if (!lane.rate) return;
-    lane.next -= dt;
-    if (lane.next <= 0) {
-      const bus = random(lane)<config.busShare, r = random(lane);
+    // Между волнами спрос равен нулю, но уже прибывшие машины ждут въезда.
+    // При полном закрытии въезда внешняя очередь остаётся за границей модели.
+    if (!lane.rate && !lane.period) return;
+    if (lane.rate) lane.next -= dt;
+    if (lane.rate && lane.next <= 0) {
+      const bus = random(lane)<(lane.busShare ?? config.busShare), r = random(lane);
       const turn = bus ? 0 : route(lane,r);
       lane.pending.push(vehicle(lane, -vehicleEntry, 0, bus, turn));
-      lane.next += 1.6 + (3600 / lane.rate - 1.6) * (0.25 + 1.5 * random(lane));
+      lane.next += lane.period ?? 1.6 + (3600 / lane.rate - 1.6) * (0.25 + 1.5 * random(lane));
     }
     const tail = lane.cars.at(-1);
     const space = tail ? tail.front - tail.length + vehicleEntry - gap : Infinity;
@@ -494,7 +496,7 @@ const Traffic = (() => {
       stage:"approach",angle:-Math.PI/2,delay:0,crossing:false};
   }
   function randomWalker(f,distance) {
-    const side=Math.floor(random(f)*4), dir=random(f)<.5 ? 1 : -1;
+    const side=f.side ?? Math.floor(random(f)*4), dir=random(f)<.5 ? 1 : -1;
     const kinds=["man","woman","elder","child","couple","hand","pram","woman","man"];
     const kind=random(f)<config.roverShare ? "rover" : kinds[Math.floor(random(f)*kinds.length)];
     const pace=kind==="elder" ? 1.05 : kind==="rover" ? 1.65 : 1.24+random(f)*.4;
@@ -662,7 +664,7 @@ const Traffic = (() => {
     f.next-=dt;
     if(f.next<=0) {
       s.walkers.push(randomWalker(f,entry));
-      f.next=config.walkInterval*(.55+random(f)*.9);
+      f.next=(f.interval ?? config.walkInterval)*(.55+random(f)*.9);
     }
     walkingGroups(s);
     const remaining=[];

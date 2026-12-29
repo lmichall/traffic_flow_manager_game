@@ -118,6 +118,10 @@ const Records = (() => {
     if (!Array.isArray(data) || data.length>limit || !data.every(r=>r &&
       Number.isSafeInteger(r.id) && r.id>0 && r.id<=8640000000000000 &&
       (r.name===undefined || (typeof r.name==="string" && r.name.length<=nameLimit)) &&
+      (r.scenario===undefined || (r.scenario && typeof r.scenario.id==="string" &&
+        /^[a-z_]{1,32}$/.test(r.scenario.id) && typeof r.scenario.title==="string" &&
+        r.scenario.title.length<=100 && Number.isSafeInteger(r.scenario.version) && r.scenario.version>0 &&
+        Number.isSafeInteger(r.scenario.seed) && r.scenario.seed>=0 && r.scenario.seed<=4294967295)) &&
       (r.demoTicks===undefined || (Number.isSafeInteger(r.demoTicks) && r.demoTicks>=0)) &&
       ((r.gameVersion===undefined && r.detectorVersion===undefined) ||
         [r.gameVersion,r.detectorVersion].every(v=>typeof v==="string" && /^\d{1,5}\.\d{1,5}(?:\.\d{1,5})?$/.test(v))) &&
