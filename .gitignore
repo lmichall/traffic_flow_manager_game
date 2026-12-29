@@ -18,6 +18,9 @@
 !/game.js
 !/records.js
 !/results.js
+!/01_game_rating.ipynb
+!/requirements.txt
+!/rating_report.py
 
 # Ресурсы игры и иллюстрации, используемые в документации
 !/img/
@@ -38,6 +41,7 @@
 /docs/*
 !/docs/roadmap.md
 !/docs/testing.md
+!/docs/rating_methodology.md
 !/tests/
 /tests/*
 !/tests/browser_sessions.test.js
@@ -48,6 +52,7 @@
 !/tests/junction.test.js
 !/tests/metrics.test.js
 !/tests/records.test.js
+!/tests/test_rating.py
 !/tests/scenarios.test.js
 !/tests/streets.test.js
 !/tests/traffic.test.js
@@ -58,5 +63,6 @@
 /data/
 /input/
 /output/
+/rating/
 /lg_brandbook/
 /HUTSIM/

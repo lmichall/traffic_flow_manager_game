@@ -33,10 +33,47 @@ let state = create(rates), original, cyclic, adaptive;
 // с фиксированной расстановки, чтобы время выбора не влияло на результат.
 let plan=Scenarios.list[0], scenarioSeed=0, flowSecond=-1, eventUntil=0;
 const custom={id:"custom",version:1,title:"Свой сценарий",question:"Сам настроил. Справишься?"};
-let demoTicks=0;
+// Игрок выбирает режим один раз. Повтор из архива не меняет этот выбор.
+const modeKey="regulator.competition.v1";
+let competition=config.competitionModeByDefault;
+try {
+  const saved=localStorage.getItem(modeKey);
+  if(saved!==null) competition=saved==="true";
+} catch { /* При недоступном хранилище выбор действует в этой вкладке. */ }
+let ranked=false, warmup=0, demoTicks=0, previewStart=performance.now(), roundInfo;
+let pauseStart=null, pauseSeconds=0, pauseCount=0, maxSpeed=1, commands=[];
+const regularHelp=$("instructions").textContent;
+function reflectMode() {
+  $("competition").checked=competition;
+  $("scenario-cup").toggleAttribute("hidden",!competition);
+  $("duration").querySelector('[value="0"]').disabled=competition;
+  const city=$("choices").querySelector('[data-scenario="city"] span');
+  if(city) city.textContent=competition ? "Каждые 45 секунд потоки меняются. Порядок событий одинаков для всех." :
+    Scenarios.list.find(item=>item.id==="city").description;
+  if($("endless")) {
+    $("endless").disabled=competition;
+    $("endless").querySelector("span").textContent=competition ?
+      "Для игры без ограничения снимите галочку соревнования." :
+      "События меняются каждые 45 секунд. Завершите партию через меню паузы.";
+  }
+}
+$("competition").onchange=()=>{
+  competition=$("competition").checked;
+  // Если выбрали соревнование во время бессрочной заставки, задаём конечный раунд.
+  if(competition && !duration) {
+    duration=plan.seconds || Number(defaultRound.value);
+    put($("chosen"),plan.title+" · "+duration/60+" мин");
+    $("choose").click();
+    notice("Для соревнования выбрано время "+duration/60+" мин.");
+  }
+  reflectMode();
+  try {localStorage.setItem(modeKey,String(competition));}
+  catch {notice("Браузер не сохранил режим. Он действует до перезагрузки.");}
+};
 
 function choosePlan(item,seconds=item.seconds) {
   plan=item;
+  warmup=item.warmupSeconds || 0;
   duration=seconds;
   rates=item.frames ? item.frames[0].slice(1) : config.rates.slice();
   turns=Traffic.defaultTurns();
@@ -127,6 +164,13 @@ function layout() {
   $("event").hidden=$("sources").hidden=true;
   for (const id of ["auto","intro","archive"]) $(id).hidden = !demo;
   for (const id of ["controls","clock","pause","pilot","loss","hint"]) $(id).hidden = demo;
+  reflectMode();
+  $("time-cup").toggleAttribute("hidden",demo || !ranked);
+  $("auto").lastChild.textContent=competition ? " Заставка" : " Автоуправление";
+  $("pilot").disabled=ranked && !demo;
+  $("pilot").hidden=demo || ranked;
+  $("instructions").textContent=ranked ?
+    "В соревновании управляйте вручную. Пауза и ускорение разрешены. Продолжите до конца раунда для зачёта." : regularHelp;
   // Ускорение заставки не должно отнимать первые секунды новой партии.
   speed = 1;
   put($("speed"), "×1");
@@ -137,31 +181,54 @@ function layout() {
 
 // Время ожидания на заставке не засчитывается. Для повтора сохраняется
 // исходный кадр, включая остаток текущей фазы и очередь за экраном.
-function start(replay,seed) {
+// Сравниваем только одинаковые условия. Сохраняем их точно, без округления
+// и без настроек внешнего вида. Короткий код для таблиц вычисляет блокнот.
+function taskKey() {
+  const {title,rememberPlayerByDefault,competitionModeByDefault,...model}=config;
+  return JSON.stringify([gameVersion,Traffic.detectorVersion,plan.id,plan.version,
+    duration,rates,turns,warmup,scenarioSeed,model]);
+}
+function start(replay,seed,competitive=competition) {
   flowSecond=-1;
   if(!replay) {
-    scenarioSeed=seed ?? (plan.id==="city" ? Math.floor(Math.random()*4294967296) : 0);
-    if(plan.frames) state=create(rates,turns);
-  }
-  if (!replay) {
-    // Число шагов заставки позволяет восстановить момент старта при разборе партии.
+    ranked=competitive && duration>0;
+    scenarioSeed=seed ?? (plan.id==="city" && !ranked ? Math.floor(Math.random()*4294967296) : 0);
+    const demoSimulationSeconds=mode==="demo" && seed===undefined ? state.ticks*config.step : 0;
+    const demoRealSeconds=seed===undefined ? (performance.now()-previewStart)/1000 : 0;
+    if(ranked || plan.frames || warmup) {
+      state=create(plan.initialRates || rates,turns);
+      // События сценария и игровой таймер запускаются только после подготовки.
+      for(let i=0;i<Math.round(warmup/config.step);i++) tick(state,"normal");
+      if(plan.initialRates) Scenarios.apply(state,{rates},turns,config);
+    }
     demoTicks=state.ticks;
+    roundInfo={gameMode:ranked ? "competition" : "normal",simulationStep:config.step,
+      demoSimulationSeconds,demoRealSeconds,initialSimulationSeconds:demoTicks*config.step,
+      competitionKey:ranked ? taskKey() : undefined};
     original = startFrom(state);
   }
+  if(replay) roundInfo={...roundInfo,demoRealSeconds:0,demoSimulationSeconds:0};
   state = startFrom(original);
   cyclic = startFrom(original);
   adaptive = startFrom(original);
   profile=Records.openProfile(config.rememberPlayerByDefault);
+  pauseStart=null;
+  pauseSeconds=pauseCount=0;
+  maxSpeed=1;
+  commands=[];
   previousRecords=Records.list;
   sessionId=Date.now();
   while(Records.list.some(r=>r.id===sessionId)) sessionId++;
   setPilot(false);
   autoTicks=0;
+  last=performance.now();
   mode = "play";
   modal.close();
   layout();
 }
 function home() {
+  previewStart=performance.now();
+  if(competition && !duration) duration=plan.seconds || Number(defaultRound.value);
   state = create(rates,turns);
   mode = "demo";
   modal.close();
@@ -177,6 +244,7 @@ function show(kind) {
   const report=kind==="results", archived=report && mode==="demo";
   $("finish-actions").hidden=!report;
   $("replay").hidden=$("replay-info").hidden=!archived;
+  $("round-status").hidden=true;
   $("record-form").hidden=true;
   $("close").className=report || ["options","scenarios","library"].includes(kind) ? "secondary" : "minor";
   if(report) $("finish-actions").append($("again"),$("close"));
@@ -199,18 +267,28 @@ function notice(text) {
 // Сохраняем числа для всех трёх копий на одном шаге. После продолжения
 // партии новые проезды не должны менять уже записанные таблицы.
 function saveResult() {
-  const result=structuredClone({id:sessionId,sourceId:profile.sourceId,playerName:profile.playerName,
+  const result=structuredClone({formatVersion:2,id:sessionId,startedAt:new Date(sessionId).toISOString(),
+    ...roundInfo,completed:Boolean(duration && state.ticks*config.step>=duration),
+    pauseCount,pauseSeconds,maxSpeed,commands,sourceId:profile.sourceId,playerName:profile.playerName,
     gameVersion,detectorVersion:Traffic.detectorVersion,demoTicks,duration:state.ticks*config.step,planned:duration,
-    scenario:{id:plan.id,title:plan.title,version:plan.version,seed:scenarioSeed},
+    scenario:{id:plan.id,title:plan.title,version:plan.version,seed:scenarioSeed,warmupSeconds:warmup,source:plan===custom ? "custom" : "builtin"},
     assisted:autoTicks*config.step,rates,turns,player:Traffic.report(state),auto:Traffic.report(cyclic),detectors:Traffic.report(adaptive)});
   if(state.ticks) Records.merge([result]);
   return result;
 }
 function pause() {
   if(mode!=="play" || modal.open) return;
+  pauseStart=performance.now();
+  pauseCount++;
   const result=saveResult();
   displayResult(result,"pause");
   if(result.duration && !Records.warning) notice("Результат сохранён. Выход без сохранения отменит эту запись.");
+}
+function endPause(){
+  if(pauseStart===null) return;
+  pauseSeconds+=(performance.now()-pauseStart)/1000;
+  pauseStart=null;
+  last=performance.now();
 }
 function finish() {
   mode="done";
@@ -306,18 +384,20 @@ function prepareReplay(result) {
   const possible=result.rates.every(rate=>rate<=1500);
   $("replay").disabled=!possible;
   put($("replay-info"),possible ?
-    (match.frames ? "Повторим сценарий с тем же порядком событий." :
+    (result.gameMode==="competition" ? "Соревновательный режим. Старт фиксирован для текущей версии модели." :
+      match.frames ? "Повторим сценарий с тем же порядком событий." :
       "Новая партия с теми же потоками. Начальная расстановка может отличаться.")+
     (!result.turns ? " Доли поворотов не сохранены, применим стандартные." : "")+
     (!supported ? " Время раунда — "+defaultRound.textContent+"." : "") :
     "Для повтора нужны потоки не более 1500 ТС/ч на каждом въезде.");
   $("replay").onclick=()=>{
     plan=match;
+    warmup=saved?.warmupSeconds ?? plan.warmupSeconds ?? 0;
     rates=result.rates.slice();
     turns=result.turns ? structuredClone(result.turns) : Traffic.defaultTurns();
     duration=supported ? seconds : +defaultRound.value;
     state=create(rates,turns);
-    start(false,saved?.seed);
+    start(false,saved?.seed,result.gameMode==="competition");
   };
 }
 
@@ -373,6 +453,18 @@ function displayResult(result,kind="results") {
   }
   show(kind);
   if(mode==="demo") prepareReplay(result);
+  $("round-status").hidden=false;
+  const contest=result.gameMode==="competition";
+  let status=contest ? (result.completed ? "Соревнование · полный раунд" : "Соревнование · пока вне зачёта") :
+    result.gameMode==="normal" ? "Обычная игра" : "Архивная партия";
+  if(episode?.warmupSeconds) status+=" · подготовка "+episode.warmupSeconds+" с";
+  if(contest && result.player.metrics) {
+    const total=s=>(s.delay+s.metrics.vehicleDelay+s.walkDelay)/60;
+    const value=s=>total(s).toLocaleString("ru-RU",{maximumFractionDigits:1});
+    status+=". Потери людей, чел·мин. Вы — "+value(result.player);
+    if(result.detectors?.metrics) status+=", детекторы — "+value(result.detectors);
+  }
+  put($("round-status"),status);
   const entry=Records.list.find(r=>r.id===result.id && r.sourceId===result.sourceId);
   const form=$("record-form"), archived=mode==="demo";
   form.hidden=!entry;
@@ -409,6 +501,8 @@ function library() {
     const title=document.createElement("strong");
     title.textContent=[r.playerName || "Без имени",r.name,r.scenario?.title].filter(Boolean).join(" · ");
     button.append(title);
+    button.append(r.gameMode==="competition" ? (r.completed ? "Соревнование · " : "Соревнование вне зачёта · ") :
+      r.gameMode==="normal" ? "Обычная игра · " : "Архив · ");
     button.append(new Date(r.id).toLocaleString("ru-RU")+" · "+playedText(r)+
       " · "+r.player.passengers+" пасс."+(r.planned!==undefined ? " · "+controlText(r) : ""));
     button.onclick=()=>displayResult(r);
@@ -502,6 +596,7 @@ function fill(values, percentages, seconds) {
     update();
   });
   $("duration").value=seconds;
+  $("warmup").value=plan===custom ? warmup : 0;
 }
 // Карточка возвращает на живую заставку. Время задания идёт с «Попробовать».
 $("choose").onclick=()=>{
@@ -533,11 +628,17 @@ $("choose").onclick=()=>{
       choices.append(endless);
     }
   }
+  reflectMode();
   show("scenarios");
 };
 $("settings").onclick = ()=>{fill(rates,turns,duration);show("options");};
-$("defaults").onclick = ()=>fill(config.rates,Traffic.defaultTurns(),defaultRound.value);
+$("defaults").onclick = ()=>{
+  fill(config.rates,Traffic.defaultTurns(),defaultRound.value);
+  $("warmup").value=0;
+};
 $("apply").onclick = ()=>{
+  if(!$("warmup").reportValidity()) return;
+  warmup=$("warmup").valueAsNumber;
   plan=custom;
   rates=inputs.map(el=>Number(el.rate.value));
   turns=inputs.map(el=>[+el.right.value,+el.left.value]);
@@ -546,7 +647,7 @@ $("apply").onclick = ()=>{
 };
 // Возврат к ручному управлению сохраняет уже начавшуюся смену сигналов.
 function setPilot(active) {
-  pilot=active;
+  pilot=active && !ranked;
   $("pilot").setAttribute("aria-pressed",String(active));
   $("pilot").title=active ? "Вернуть ручное управление" : "Включить автоуправление по детекторам";
 }
@@ -554,14 +655,16 @@ $("pilot").onclick=()=>{setPilot(!pilot);refresh();};
 directions.forEach((button,axis)=>button.onclick = ()=>{
   if (mode === "play") {
     setPilot(false);
+    commands.push([state.ticks,axis]);
     select(state,axis);
   }
   refresh();
 });
 $("play").onclick = ()=>start(false);
 $("pause").onclick = pause;
-$("resume").onclick = ()=>modal.close();
+$("resume").onclick = ()=>{endPause();modal.close();};
 $("save-exit").onclick=()=>{
+  endPause();
   saveResult();
   home();
   if(Records.warning) library();
@@ -576,6 +679,7 @@ $("discard").onclick=()=>{
 };
 $("speed").onclick = ()=>{
   speed = speeds[(speeds.indexOf(speed)+1)%speeds.length];
+  if(mode==="play") maxSpeed=Math.max(speed,maxSpeed);
   put($("speed"), "×"+speed);
 };
 $("again").onclick = ()=>{
@@ -586,7 +690,7 @@ $("again").onclick = ()=>{
 function dismissMenu() {
   if (mode==="done") home();
   else if (mode==="demo" && !$("results").hidden) library();
-  else modal.close();
+  else {endPause();modal.close();}
 }
 // Отмена возвращает к выбору без применения ползунков. Крестик, Esc
 // и нажатие за пределами окна по-прежнему закрывают всё меню.
@@ -602,7 +706,7 @@ modal.oncancel=event=>{
   dismissMenu();
 };
 // Страховка для браузеров, закрывающих диалог без события cancel.
-modal.onclose=()=>{if(!modal.open && mode==="done") home();};
+modal.onclose=()=>{if(!modal.open) endPause();if(!modal.open && mode==="done") home();};
 // Не закрываем окно при отпускании ползунка за границей или клике по отступу.
 function outsideMenu(event) {
   const box=modal.getBoundingClientRect();

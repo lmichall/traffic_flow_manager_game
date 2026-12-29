@@ -265,10 +265,11 @@ const Traffic = (() => {
   }
   // В каждой десятой доле секунды храним два количества. Автобус с 40
   // пассажирами даёт 41 участника и 40 пассажиров с одной задержкой.
-  function addDelay(distribution,delay,participants,passengers) {
+  // Для зачёта отдельно считаем людей. В общем P95 по-прежнему есть роверы.
+  function addDelay(distribution,delay,participants,passengers,people=participants) {
     const key=Math.round(delay*10);
-    const [all,pax]=distribution.get(key) || [0,0];
-    distribution.set(key,[all+participants,pax+passengers]);
+    const [all,pax,human]=distribution.get(key) || [0,0,0];
+    distribution.set(key,[all+participants,pax+passengers,human+people]);
   }
   function addVehicle(totals,distribution,c) {
     totals.vehicles++;
@@ -282,7 +283,7 @@ const Traffic = (() => {
   }
   function addWalker(totals,distribution,w) {
     totals.walkers+=w.people;
-    addDelay(distribution,w.delay,w.people || 1,0);
+    addDelay(distribution,w.delay,w.people || 1,0,w.people || 0);
   }
   // Все графики записываем одним наблюдением. При укрупнении шага строки
   // удаляются целиком. В отчёте потери показываем с точностью до 0,1 пасс·мин.
@@ -323,7 +324,7 @@ const Traffic = (() => {
     const metrics={initial,arrived:s.score.passengers+active-initial,waiting,
       vehicles:totals.vehicles,vehicleDelay:totals.vehicleDelay,servedDelay:finished.passengerDelay,
       busPeople:totals.busPeople,busDelay:totals.busDelay,walkers:totals.walkers,
-      longest:times.length ? times.at(-1)/10 : null,p95:percentile(0),passengerP95:percentile(1),
+      longest:times.length ? times.at(-1)/10 : null,p95:percentile(0),passengerP95:percentile(1),peopleP95:percentile(2),
       interval,queue:rows.map(r=>r.queued),trends};
     return {...s.score,queued,history:history(s),metrics};
   }

@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#a7c875">
   <title>Игра о городском движении</title>
-  <link rel="stylesheet" href="style.css?v=0.5.5">
-  <script defer src="settings.js?v=0.5.5"></script>
-  <script defer src="scenarios.js?v=0.5.5"></script>
-  <script defer src="traffic.js?v=0.5.5"></script>
-  <script defer src="city.js?v=0.5.5"></script>
-  <script defer src="records.js?v=0.5.5"></script>
-  <script defer src="results.js?v=0.5.5"></script>
-  <script defer src="game.js?v=0.5.5"></script>
+  <link rel="stylesheet" href="style.css?v=0.6.0">
+  <script defer src="settings.js?v=0.6.0"></script>
+  <script defer src="scenarios.js?v=0.6.0"></script>
+  <script defer src="traffic.js?v=0.6.0"></script>
+  <script defer src="city.js?v=0.6.0"></script>
+  <script defer src="records.js?v=0.6.0"></script>
+  <script defer src="results.js?v=0.6.0"></script>
+  <script defer src="game.js?v=0.6.0"></script>
 </head>
 <body>
   <canvas id="city" aria-label="Перекрёсток с четырьмя въездами. Состояние сигналов показано на кнопках направлений."></canvas>
@@ -26,12 +26,12 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.2"/></svg>
         </button>
       </div>
-      <button id="choose" aria-haspopup="dialog"><span>Сценарий</span><strong id="chosen"></strong></button>
+      <button id="choose" aria-haspopup="dialog"><span>Сценарий</span><strong id="scenario-title"><svg id="scenario-cup" class="cup" hidden role="img" aria-label="Соревновательный режим" viewBox="0 0 24 24"><path d="M7 5H2q0 8 7 8M17 5h5q0 8-7 8M12 15v5M7 21h10"/><path fill="#ffc652" d="M6 3h12q0 13-6 13T6 3Z"/></svg><span id="chosen"></span></strong></button>
       <div id="intro-footer"><small id="version"></small></div>
     </section>
     <div id="clock" class="panel" hidden>
       <div class="tiny" id="clock-label">Осталось</div>
-      <b id="time">03:00</b>
+      <div class="clock-line"><svg id="time-cup" class="cup" hidden role="img" aria-label="Соревновательный режим" viewBox="0 0 24 24"><path d="M7 5H2q0 8 7 8M17 5h5q0 8-7 8M12 15v5M7 21h10"/><path fill="#ffc652" d="M6 3h12q0 13-6 13T6 3Z"/></svg><b id="time">03:00</b></div>
       <span id="event" role="status" hidden></span>
       <small id="opponent"></small>
       <small id="detector-count"></small>
@@ -66,6 +66,11 @@
       <button id="dismiss" type="button" aria-label="Закрыть окно">×</button>
     </header>
     <section id="scenarios" hidden>
+      <label id="competition-option">
+        <input id="competition" type="checkbox">
+        <strong>Соревновательный режим</strong>
+        <span>Одинаковый старт, без автоуправления. Ускорение и пауза доступны. В зачёт идут только полные партии.</span>
+      </label>
       <button id="settings"><strong>Настроить свой сценарий</strong><span>Выберите время раунда, потоки и доли поворотов на каждом въезде.</span></button>
       <div id="choices"></div>
     </section>
@@ -118,6 +123,10 @@ Zheblienok Mikhail (правообладатель) предоставляет �
       <label class="duration">Время раунда
         <select id="duration"><option value="120">2 минуты</option><option value="180" selected>3 минуты</option><option value="300">5 минут</option><option value="600">10 минут</option><option value="900">15 минут</option><option value="1800">30 минут</option><option value="0">Без ограничения</option></select>
       </label>
+      <label class="duration">Предварительное моделирование, с
+        <input id="warmup" type="number" min="0" max="300" step="1" value="0" required aria-describedby="warmup-help">
+      </label>
+      <p class="note" id="warmup-help">От 0 до 300 секунд до начала отсчёта. Например, за 75 секунд автомат подготовит очередь. При 0 в обычной игре продолжается заставка, в соревновании используется исходная расстановка.</p>
       <p class="note">В скобках — примерно сколько легковых авто проедет за час при свободном движении. Раскройте въезд, чтобы изменить доли. Сначала уменьшается «Прямо», затем соседний поворот.</p>
       <div id="rates"></div>
     </div>
@@ -130,6 +139,7 @@ Zheblienok Mikhail (правообладатель) предоставляет �
       <button id="replay" class="secondary" hidden>Сыграть заново этот эпизод</button>
     </div>
     <p id="replay-info" class="note" hidden></p>
+    <p id="round-status" class="note" hidden></p>
     <form id="record-form" hidden>
       <input id="player-name" type="text" aria-label="Имя игрока" placeholder="Имя игрока (необязательно)" autocomplete="off">
       <input id="record-name" type="text" aria-label="Название партии" placeholder="Название партии" autocomplete="off">

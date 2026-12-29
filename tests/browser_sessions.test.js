@@ -131,7 +131,7 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.ok(await p.isVisible("#scenarios"));
   assert.equal(await text("close"),"Закрыть");
   assert.ok(await p.locator("#close").evaluate(el=>el.classList.contains("secondary")));
-  assert.ok(await p.evaluate(()=>["settings","endless"].every(id=>{
+  assert.ok(await p.evaluate(()=>["settings"].every(id=>{
     const button=$(id);
     return getComputedStyle(button).backgroundColor==="rgb(255, 255, 255)" &&
       button.offsetWidth===$("scenarios").clientWidth && !!button.querySelector("strong");
@@ -441,7 +441,14 @@ test("Пауза, сохранение, помощь автомата и час 
   await p.evaluate(()=>{finish(); modal.close();});
   await p.waitForSelector("#play",{timeout:3000});
   await click("choose");
-  assert.equal(await p.locator("[data-scenario]").count(),8);
+  assert.equal(await p.locator("[data-scenario]").count(),9);
+  assert.deepEqual(await p.locator("#choices button").evaluateAll(nodes=>nodes.slice(-4).map(n=>n.dataset.scenario || n.id)),
+    ["train","legacy","city","endless"]);
+  assert.ok(await p.evaluate(()=>{
+    const box=id=>(document.querySelector('[data-scenario="'+id+'"]') || $(id)).getBoundingClientRect();
+    return box("train").top===box("legacy").top && box("city").top===box("endless").top &&
+      box("train").left<box("legacy").left && box("city").left<box("endless").left;
+  }));
   await p.locator('[data-scenario="wave"]').dispatchEvent("click");
   await click("speed");
   await click("speed");
@@ -547,5 +554,64 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.equal(await p.inputValue("#player-name"),"");
   assert.ok(!await p.isChecked("#remember-player"));
   assert.equal((await records())[1].playerName,"Лис");
+  await click("discard");
+  await click("choose");
+  assert.ok(!await p.isChecked("#competition"));
+  await p.check("#competition");
+  assert.ok(await p.isDisabled("#endless"));
+  await p.reload();
+  assert.ok(await p.isVisible("#scenario-cup"));
+  await click("choose");
+  await click("settings");
+  await p.fill("#warmup","75");
+  await p.selectOption("#duration","120");
+  await click("apply");
+  const snapshot=()=>p.evaluate(()=>JSON.stringify([state.lanes,state.walkers,state.lights,state.foot]));
+  await click("play");
+  const firstFrame=await snapshot();
+  assert.ok(await p.isVisible("#time-cup"));
+  assert.ok(await p.isHidden("#pilot"));
+  await click("pilot");
+  assert.ok(!await p.evaluate(()=>pilot));
+  await click("speed");
+  await advance(7);
+  await click("pause");
+  const interim=(await records())[0];
+  assert.equal(interim.gameMode,"competition");
+  assert.equal(interim.completed,false);
+  assert.equal(interim.scenario.warmupSeconds,75);
+  await click("resume");
+  await advance(113);
+  const completed=(await records())[0];
+  assert.equal(completed.id,interim.id);
+  assert.ok(completed.completed && completed.competitionKey);
+  assert.equal(completed.assisted,0);
+  assert.equal(completed.pauseCount,1);
+  assert.ok(completed.maxSpeed>=2);
+  await click("close");
+  await p.evaluate(()=>{for(let i=0;i<60;i++)window.nextFrame(last+250);});
+  await click("play");
+  assert.equal(await snapshot(),firstFrame);
+  await advance(5);
+  await click("pause");
+  await click("save-exit");
+  assert.equal((await records())[0].competitionKey,completed.competitionKey);
+  assert.ok((await records())[0].demoSimulationSeconds>=14);
+  await click("choose");
+  await p.locator('[data-scenario="legacy"]').dispatchEvent("click");
+  await click("play");
+  assert.ok(await p.evaluate(()=>stats(state).queued>=20));
+  await advance(180);
+  const jam=(await records())[0];
+  assert.ok(jam.detectors.queued<jam.player.metrics.queue[0]);
+  assert.notEqual(jam.competitionKey,completed.competitionKey);
+  await click("close");
+  await click("choose");
+  await p.uncheck("#competition");
+  await click("close");
+  await p.reload();
+  assert.ok(await p.isHidden("#scenario-cup"));
+  await click("play");
+  assert.ok(await p.isVisible("#pilot"));
   assert.deepEqual(errors,[]);
 });

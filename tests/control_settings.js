@@ -4,6 +4,7 @@
 const settings = {
   title: "(Про)движение города",
   rememberPlayerByDefault: true,
+  competitionModeByDefault: false,
   rates: [950,420,610,390],
   seed: 7861,
   busShare: 0.052,

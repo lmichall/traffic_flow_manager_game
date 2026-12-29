@@ -157,6 +157,11 @@ const Records = (() => {
         /^[a-z_]{1,32}$/.test(r.scenario.id) && typeof r.scenario.title==="string" &&
         r.scenario.title.length<=100 && Number.isSafeInteger(r.scenario.version) && r.scenario.version>0 &&
         Number.isSafeInteger(r.scenario.seed) && r.scenario.seed>=0 && r.scenario.seed<=4294967295)) &&
+      (r.gameMode===undefined || (["normal","competition"].includes(r.gameMode) &&
+        typeof r.completed==="boolean" && (r.gameMode!=="competition" ||
+          (typeof r.competitionKey==="string" && r.competitionKey.length>0 && r.competitionKey.length<=12000)))) &&
+      (r.scenario?.warmupSeconds===undefined || (Number.isInteger(r.scenario.warmupSeconds) &&
+        r.scenario.warmupSeconds>=0 && r.scenario.warmupSeconds<=300)) &&
       (r.demoTicks===undefined || (Number.isSafeInteger(r.demoTicks) && r.demoTicks>=0)) &&
       ((r.gameVersion===undefined && r.detectorVersion===undefined) ||
         [r.gameVersion,r.detectorVersion].every(v=>typeof v==="string" && /^\d{1,5}\.\d{1,5}(?:\.\d{1,5})?$/.test(v))) &&
