@@ -3,6 +3,10 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const {config, tick, stats, create, startFrom, select} = Traffic;
+// Номер выпуска берём из адреса game.js в index.html. Все ресурсы
+// одного выпуска имеют общий номер, чтобы браузер обновил и модель, и стили.
+const gameVersion=new URL(document.currentScript.src).searchParams.get("v");
+$("version").textContent="v"+gameVersion+" · Детекторы "+Traffic.detectorVersion;
 const speeds = [1, 2, 5]; // Доступные множители игрового времени.
 // Интервал сохранения в игровых секундах, целое число больше нуля.
 // 10 чаще обновляет историю, 60 уменьшает число записей в хранилище.
@@ -20,6 +24,7 @@ window.addEventListener("error", event=>{
 });
 let rates = config.rates.slice(), turns = Traffic.defaultTurns(), duration = Number($("duration").value);
 let state = create(rates), original, cyclic, adaptive;
+let demoTicks=0;
 let pilot=false, autoTicks=0, sessionId, previousRecords;
 // Смена названия не затрагивает ключ локального архива партий.
 $("game-title").textContent=config.title.trim();
@@ -83,7 +88,11 @@ function layout() {
 // Время ожидания на заставке не засчитывается. Для повтора сохраняется
 // исходный кадр, включая остаток текущей фазы и очередь за экраном.
 function start(replay) {
-  if (!replay) original = startFrom(state);
+  if (!replay) {
+    // Число шагов заставки позволяет восстановить момент старта при разборе партии.
+    demoTicks=state.ticks;
+    original = startFrom(state);
+  }
   state = startFrom(original);
   cyclic = startFrom(original);
   adaptive = startFrom(original);
@@ -113,9 +122,9 @@ function show(kind) {
   $("finish-actions").hidden=!report;
   $("replay").hidden=$("replay-info").hidden=!archived;
   $("record-form").hidden=true;
-  $("close").className=report ? "secondary" : "minor";
+  $("close").className=report || kind==="options" ? "secondary" : "minor";
   if(report) $("finish-actions").append($("again"),$("close"));
-  else $("footer-actions").append($("close"));
+  else $(kind==="options" ? "option-actions" : "footer-actions").append($("close"));
   if(kind==="pause") $("pause-actions").append($("again"));
   $("again").hidden = mode==="demo";
   $("backup").hidden = !Records.warning;
@@ -134,7 +143,7 @@ function notice(text) {
 // Сохраняем числа для всех трёх копий на одном шаге. После продолжения
 // партии новые проезды не должны менять уже записанные таблицы.
 function saveResult() {
-  const result=structuredClone({id:sessionId,duration:state.ticks*config.step,planned:duration,
+  const result=structuredClone({id:sessionId,gameVersion,detectorVersion:Traffic.detectorVersion,demoTicks,duration:state.ticks*config.step,planned:duration,
     assisted:autoTicks*config.step,rates,turns,player:Traffic.report(state),auto:Traffic.report(cyclic),detectors:Traffic.report(adaptive)});
   if(state.ticks) Records.merge([result]);
   return result;
@@ -252,7 +261,8 @@ function displayResult(result,kind="results") {
   const help=result.assisted ? " · Автоуправление "+(both || oldDetector ? "по детекторам" : "по циклам")+
     " — "+timeText(result.assisted) : "";
   put($("summary"),new Date(result.id).toLocaleString("ru-RU")+help+
-    ". Поток слева, сверху, справа и снизу — "+result.rates.join(", ")+" ТС/ч.");
+    ". Поток слева, сверху, справа и снизу — "+result.rates.join(", ")+" ТС/ч. "+
+    (result.gameVersion ? "Игра v"+result.gameVersion+" · Детекторы "+result.detectorVersion : "Версия не записана."));
 
   const columns=participants.map(([,side])=>side);
   Results.render(columns,result.duration,oldDetector);
@@ -439,12 +449,32 @@ $("speed").onclick = ()=>{
 $("again").onclick = ()=>{
   if (mode === "done" || confirm("Начать заново с исходной ситуации? Продолжить текущую партию будет нельзя.")) start(true);
 };
-$("close").onclick = ()=>{
-  if (mode === "demo" && !$("results").hidden) library();
-  else if (mode === "demo") modal.close();
-  else home();
+// Закрытие паузы продолжает партию. После финиша обязательно создаём
+// движущуюся заставку, иначе игра останется в остановленном режиме done.
+function dismissMenu() {
+  if (mode==="done") home();
+  else if (mode==="demo" && !$("results").hidden) library();
+  else modal.close();
+}
+$("close").onclick=$("dismiss").onclick=dismissMenu;
+modal.oncancel=event=>{
+  event.preventDefault();
+  dismissMenu();
 };
-modal.oncancel = event=>{if(mode === "done") event.preventDefault();};
+// Страховка для браузеров, закрывающих диалог без события cancel.
+modal.onclose=()=>{if(!modal.open && mode==="done") home();};
+// Не закрываем окно при отпускании ползунка за границей или клике по отступу.
+function outsideMenu(event) {
+  const box=modal.getBoundingClientRect();
+  return event.target===modal && (event.clientX<box.left || event.clientX>box.right ||
+    event.clientY<box.top || event.clientY>box.bottom);
+}
+let pressedOutside=false;
+modal.onpointerdown=event=>{pressedOutside=outsideMenu(event);};
+modal.onclick=event=>{
+  if(pressedOutside && outsideMenu(event)) dismissMenu();
+  pressedOutside=false;
+};
 document.addEventListener("visibilitychange",()=>{
   last = performance.now();
   if (document.hidden) pause();

@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#a7c875">
   <title>Игра о городском движении</title>
-  <link rel="stylesheet" href="style.css">
-  <script defer src="settings.js"></script>
-  <script defer src="traffic.js"></script>
-  <script defer src="city.js"></script>
-  <script defer src="records.js"></script>
-  <script defer src="results.js"></script>
-  <script defer src="game.js"></script>
+  <link rel="stylesheet" href="style.css?v=0.4.0">
+  <script defer src="settings.js?v=0.4.0"></script>
+  <script defer src="traffic.js?v=0.4.0"></script>
+  <script defer src="city.js?v=0.4.0"></script>
+  <script defer src="records.js?v=0.4.0"></script>
+  <script defer src="results.js?v=0.4.0"></script>
+  <script defer src="game.js?v=0.4.0"></script>
 </head>
 <body>
   <canvas id="city" aria-label="Перекрёсток с четырьмя въездами. Состояние сигналов показано на кнопках направлений."></canvas>
@@ -25,6 +25,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.2"/></svg>
         </button>
       </div>
+      <small id="version"></small>
     </section>
     <div id="clock" class="panel" hidden>
       <div class="tiny" id="clock-label">Осталось</div>
@@ -59,7 +60,10 @@
     <div id="hint" class="pill" hidden></div>
   </main>
   <dialog id="modal" aria-labelledby="heading">
-    <h2 id="heading"></h2>
+    <header class="dialog-header">
+      <h2 id="heading"></h2>
+      <button id="dismiss" type="button" aria-label="Закрыть окно">×</button>
+    </header>
     <section id="about" hidden>
       <p><strong>Zheblienok Mikhail</strong> — автор идеи, разработчик и правообладатель игры.</p>
       <details id="terms">
@@ -99,13 +103,15 @@ Zheblienok Mikhail (правообладатель) предоставляет �
       <input id="file" type="file" accept=".json,application/json" hidden>
     </div>
     <div id="options" hidden>
+      <div id="option-actions">
+        <button id="apply" class="primary">Применить и обновить сцену</button>
+        <button id="defaults" class="secondary">Восстановить по умолчанию</button>
+      </div>
       <label class="duration">Время раунда
         <select id="duration"><option value="120">2 минуты</option><option value="180">3 минуты</option><option value="300">5 минут</option><option value="600">10 минут</option><option value="900">15 минут</option><option value="1800">30 минут</option><option value="0">Без ограничения</option></select>
       </label>
       <p class="note">В скобках — примерно сколько легковых авто проедет за час при свободном движении. Раскройте въезд, чтобы изменить доли. Сначала уменьшается «Прямо», затем соседний поворот.</p>
       <div id="rates"></div>
-      <button id="defaults" class="minor">Вернуть стандартные значения</button>
-      <button id="apply" class="primary">Применить и обновить сцену</button>
     </div>
     <div id="pause-actions" hidden>
       <button id="resume" class="primary">Продолжить</button>

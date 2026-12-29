@@ -957,6 +957,8 @@ const Traffic = (() => {
       }
     }
   }
-  return {config, pose, crosswalk, crosswalkWidth, walkGreen, volumes, defaultTurns, distribute, create, startFrom, select, stats, tick, history, report};
+  // Меняем при изменении логики детекторов, независимо от версии интерфейса.
+  const detectorVersion="2.0";
+  return {detectorVersion, config, pose, crosswalk, crosswalkWidth, walkGreen, volumes, defaultTurns, distribute, create, startFrom, select, stats, tick, history, report};
 })();
 if (typeof module !== "undefined") module.exports = Traffic;

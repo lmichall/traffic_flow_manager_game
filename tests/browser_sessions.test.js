@@ -21,7 +21,7 @@ test("Пауза, сохранение, помощь автомата и час 
   await p.addInitScript(()=>{window.requestAnimationFrame=fn=>{window.nextFrame=fn;};});
   // В изолированной вкладке подменяем только файл настроек. При повторном
   // открытии страницы и проверке истории используется тот же набор.
-  await p.route("**/settings.js",route=>route.fulfill({
+  await p.route(/\/settings\.js(?:\?.*)?$/,route=>route.fulfill({
     path:path.join(__dirname,"control_settings.js"),contentType:"application/javascript"
   }));
   await p.goto(pathToFileURL(path.resolve(__dirname,"../index.html")).href);
@@ -66,6 +66,12 @@ test("Пауза, сохранение, помощь автомата и час 
     await click("speed");
     await click("speed");
   }
+  // При смене выпуска все файлы должны получить новый адрес одновременно.
+  const version=await p.evaluate(()=>gameVersion);
+  assert.match(version,/^\d+\.\d+\.\d+$/);
+  assert.ok((await text("version")).includes(version));
+  assert.ok(await p.evaluate(()=>[...document.querySelectorAll("script[src],link[rel=stylesheet]")]
+    .every(el=>new URL(el.src || el.href).searchParams.get("v")===gameVersion)));
   // Авторство и полные условия должны читаться и при запуске без сервера.
   await click("info");
   assert.deepEqual(await p.locator("#about > p").allTextContents(),["Zheblienok Mikhail — автор идеи, разработчик и правообладатель игры."]);
@@ -222,6 +228,10 @@ test("Пауза, сохранение, помощь автомата и час 
   const final=await records();
   assert.equal(final.length,3);
   assert.equal(final[0].assisted,120);
+  assert.equal(final[0].gameVersion,version);
+  assert.equal(final[0].detectorVersion,await p.evaluate(()=>Traffic.detectorVersion));
+  assert.ok(Number.isInteger(final[0].demoTicks));
+  assert.ok((await text("summary")).includes(version));
   assert.deepEqual(final[0].detectors,final[0].player);
   // Разница в 108 пассажиро-секунд выводится крупным зелёным текстом.
   const win=await p.evaluate(()=>{
@@ -306,5 +316,23 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.ok(await p.isVisible("#play"));
   await click("settings");
   assert.equal(await text("close"),"Отмена");
+  assert.equal(await text("defaults"),"Восстановить по умолчанию");
+  assert.ok(await p.evaluate(()=>["apply","defaults","close"].every(id=>
+    $(id).getBoundingClientRect().bottom<=$("duration").getBoundingClientRect().top)));
+  await p.mouse.click(2,2);
+  assert.ok(await p.isHidden("#modal"));
+  await click("play");
+  await advance(120);
+  await p.keyboard.press("Escape");
+  assert.ok(await p.isVisible("#play"));
+  await p.evaluate(()=>window.nextFrame(last+200));
+  assert.ok(await p.evaluate(()=>mode==="demo" && state.ticks>0));
+  await click("play");
+  await click("pause");
+  await p.tap("#dismiss");
+  await advance(1);
+  assert.ok(await p.evaluate(()=>mode==="play" && state.ticks>0));
+  await p.evaluate(()=>{finish(); modal.close();});
+  await p.waitForSelector("#play",{timeout:3000});
   assert.deepEqual(errors,[]);
 });

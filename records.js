@@ -118,6 +118,9 @@ const Records = (() => {
     if (!Array.isArray(data) || data.length>limit || !data.every(r=>r &&
       Number.isSafeInteger(r.id) && r.id>0 && r.id<=8640000000000000 &&
       (r.name===undefined || (typeof r.name==="string" && r.name.length<=nameLimit)) &&
+      (r.demoTicks===undefined || (Number.isSafeInteger(r.demoTicks) && r.demoTicks>=0)) &&
+      ((r.gameVersion===undefined && r.detectorVersion===undefined) ||
+        [r.gameVersion,r.detectorVersion].every(v=>typeof v==="string" && /^\d{1,5}\.\d{1,5}(?:\.\d{1,5})?$/.test(v))) &&
       number(r.duration) && validSession(r) && Array.isArray(r.rates) && r.rates.length===4 &&
       r.rates.every(number) && (r.turns===undefined || (Array.isArray(r.turns) && r.turns.length===4 &&
         r.turns.every(pair=>Array.isArray(pair) && pair.length===2 && pair.every(number) && pair[0]+pair[1]<=100))) &&

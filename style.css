@@ -82,6 +82,14 @@ h2 {font-size:26px;letter-spacing:-.03em}
 dialog p {margin:14px 0}
 dialog button {display:block;width:100%;margin-top:12px}
 .secondary {background:#C3D6E4}
+#version {display:block;text-align:right;font-size:12px;color:#465f62;margin:9px 3px -5px}
+.dialog-header {display:flex;align-items:center;justify-content:space-between;gap:8px;position:sticky;top:0;background:var(--paper);z-index:3}
+#dismiss {flex:0 0 44px;width:44px;min-height:44px;margin:0;background:#dce4e5;font-size:28px;line-height:1;border-radius:50%}
+#option-actions {display:grid;grid-template-columns:2fr 1fr;gap:12px 8px;margin:12px 0 16px}
+#option-actions button {margin:0;padding:9px;font-size:clamp(14px,3.8vw,16px)}
+#apply {grid-column:1/-1}
+#option-actions #close {background:#dce4e5}
+@media(max-width:360px){#option-actions {grid-template-columns:1fr}}
 #pause-actions {display:grid;grid-template-columns:1fr 1fr;column-gap:10px}
 #pause-actions button {font-size:clamp(14px,3.8vw,16px);padding:9px}
 #pause-actions #discard,#pause-actions #again {grid-column:1/-1}
