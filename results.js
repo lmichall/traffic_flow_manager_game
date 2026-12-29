@@ -9,7 +9,7 @@ const Results=(()=>{
     {label:"Детекторы",color:"#527344",dash:"2 4"}
   ];
   const format=n=>n===null ? "—" : n.toLocaleString("ru-RU",{maximumFractionDigits:1});
-  const passengerForms=new Intl.PluralRules("ru");
+  const plural=new Intl.PluralRules("ru");
   const signed=n=>(n>0 ? "+" : "")+format(n);
   const mean=(sum,n)=>n ? sum/n : null;
   const demand=s=>s.metrics.initial+s.metrics.arrived;
@@ -52,7 +52,7 @@ const Results=(()=>{
       const delta=user[key]-other[key], el=document.createElement("span");
       const count=Math.abs(delta), change=delta>0 ? "больше" : "меньше";
       if(key==="passengers") {
-        const form=passengerForms.select(count);
+        const form=plural.select(count);
         const unit=form==="many" ? "пассажиров" : "пассажира";
         el.textContent=delta ? "Вы пропустили на "+format(count)+" "+unit+" "+change :
           "Вы пропустили столько же пассажиров";
@@ -66,37 +66,31 @@ const Results=(()=>{
     crossingSummary(box,user,other);
   }
 
-  // Карточка показывает оба результата и разницу со стороны игрока.
-  // В старых записях может не быть одного или обоих показателей.
+  // Переходы считаем по зебрам, включая повторные. В старых записях
+  // может не быть одного из показателей. Пропущенное не заменяем нулём.
   function crossingSummary(box,user,other) {
     const pair=[user,other];
-    const table=document.createElement("table");
-    table.className="crossing-summary";
-    table.createCaption().textContent="Пешеходы и роверы";
-    const head=table.createTHead().insertRow();
-    for(const name of ["","Вы","Автомат","Разница"]) {
-      const cell=document.createElement("th");
-      cell.scope="col";
-      cell.textContent=name;
-      head.append(cell);
+    function line(text,change) {
+      const row=document.createElement("span");
+      row.className="crossing-summary";
+      row.textContent=text;
+      row.dataset.change=Math.sign(change);
+      box.append(row);
     }
-    const body=table.createTBody();
-    function metric(name,get,goal) {
-      // Сравниваем видимые значения, чтобы одинаковые числа давали ничью.
-      const [a,b]=pair.map(side=>round(get(side)));
-      const delta=round(a-b), row=body.insertRow();
-      row.insertCell().textContent=name;
-      row.insertCell().textContent=format(a);
-      row.insertCell().textContent=format(b);
-      const change=row.insertCell();
-      change.textContent=signed(delta);
-      change.dataset.change=Math.sign(delta)*goal;
+    if(pair.every(s=>s.directions)) {
+      const crossings=s=>total(s,"people")+total(s,"rovers");
+      const delta=crossings(user)-crossings(other), n=Math.abs(delta);
+      const unit={one:"переход",few:"перехода",many:"переходов"}[plural.select(n)];
+      line(delta ? "Пешеходы сделали на "+format(n)+" "+unit+(delta>0 ? " больше" : " меньше")
+        : "Пешеходы сделали столько же переходов",delta);
     }
-    if(pair.every(s=>s.directions))
-      metric("Переходы",s=>total(s,"people")+total(s,"rovers"),1);
-    if(pair.every(s=>Number.isFinite(s.walkDelay) && Number.isFinite(s.roverDelay)))
-      metric("Ожидание, мин",s=>(s.walkDelay+s.roverDelay)/60,-1);
-    if(body.rows.length) box.append(table);
+    if(pair.every(s=>Number.isFinite(s.walkDelay) && Number.isFinite(s.roverDelay))) {
+      // Сравниваем с точностью до десятых минуты, как в отчёте.
+      const minutes=s=>round((s.walkDelay+s.roverDelay)/60);
+      const delta=round(minutes(user)-minutes(other));
+      line(delta ? "Общее ожидание перехода на "+format(Math.abs(delta))+" мин "+(delta>0 ? "дольше" : "короче")
+        : "Общее ожидание перехода одинаковое",-delta);
+    }
   }
 
   // goal=1 — лучше больше, -1 — лучше меньше, 0 — справочная строка.

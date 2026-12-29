@@ -9,7 +9,7 @@ const T = require("./control_model");
 const code = fs.readFileSync(path.join(__dirname,"..","records.js"),"utf8");
 
 function load(storage) {
-  return vm.runInNewContext(code+"\nRecords",{localStorage:storage});
+  return vm.runInNewContext(code+"\nRecords",{localStorage:storage,crypto:require("node:crypto").webcrypto});
 }
 
 test("30 минут, сохранение, повторное открытие, перенос и объединение истории",()=>{
@@ -90,6 +90,54 @@ test("Выход без сохранения возвращает все 50 пр
   db.discard(51,before);
   assert.deepEqual(Array.from(load(store).list,x=>x.id),Array.from(before,x=>x.id));
   assert.throws(()=>db.parse(JSON.stringify([{...r,id:51,detectors:{}}])));
+});
+
+test("Два профиля имеют разные коды, импорт не меняет автоподстановку",()=>{
+  function browser() {
+    const data=new Map();
+    return {getItem:key=>data.get(key) ?? null,setItem:(key,value)=>data.set(key,value)};
+  }
+  const store=browser(),first=load(store);
+  const a=first.openProfile(false);
+  assert.equal(a.remember,false);
+  first.saveProfile("Лис",true);
+  const reopened=load(store).openProfile(false);
+  assert.equal(reopened.sourceId,a.sourceId);
+  assert.equal(reopened.playerName,"Лис");
+  const other=load(browser()),b=other.openProfile(true);
+  assert.notEqual(a.sourceId,b.sourceId);
+  const s=T.startFrom(T.create());
+  const side={...s.score,queued:T.stats(s).queued,history:T.history(s)};
+  const r={id:1,duration:1,rates:T.config.rates,player:side,auto:side,sourceId:a.sourceId,playerName:"Лис"};
+  other.merge(other.parse(JSON.stringify([r])));
+  assert.equal(other.list[0].sourceId,a.sourceId);
+  assert.equal(other.openProfile(true).playerName,"");
+  assert.equal(other.openProfile(true).sourceId,b.sourceId);
+});
+
+test("Игрок и источник сохраняются независимо от названия и времени старта",()=>{
+  let saved;
+  const store={getItem:()=>saved,setItem:(key,value)=>{saved=value;}};
+  const db=load(store);
+  const s=T.startFrom(T.create());
+  const side={...s.score,queued:T.stats(s).queued,history:T.history(s)};
+  const r={id:1,duration:1,rates:T.config.rates,player:side,auto:side};
+  const a={...r,sourceId:"a".repeat(32)}, b={...r,sourceId:"b".repeat(32),playerName:"Гость"};
+  db.merge([a,b]);
+  db.rename(1,"Утро","  Лис  ",a.sourceId);
+  db.merge([{...a,duration:2,playerName:"Старое имя"}]);
+  const restored=load(store).list;
+  assert.equal(restored.length,2);
+  assert.equal(restored[0].playerName,"Лис");
+  assert.equal(restored[0].name,"Утро");
+  assert.equal(restored[0].duration,2);
+  assert.equal(restored[1].playerName,"Гость");
+  db.rename(1,"Утро","",a.sourceId);
+  db.merge(db.parse(JSON.stringify(restored)));
+  assert.equal(db.list[0].playerName,"");
+  assert.equal(db.parse(JSON.stringify([r]))[0].sourceId,undefined);
+  for(const bad of [{playerName:42},{playerName:"я".repeat(31)},{sourceId:7},{sourceId:"abc"}])
+    assert.throws(()=>db.parse(JSON.stringify([{...r,...bad}])));
 });
 
 test("Имя партии переживает автосохранение, перенос и удаление названия",()=>{

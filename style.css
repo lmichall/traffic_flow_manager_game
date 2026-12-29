@@ -41,12 +41,6 @@ h1 {display:flex;width:max-content;align-items:center;gap:.32em;font-size:2.06em
 #about {user-select:text;overflow-wrap:anywhere}
 #about a {color:#004980}
 #terms div {white-space:pre-line;font-size:15px;line-height:1.5}
-.play-short {display:none}
-@media(orientation:landscape) and (max-width:800px) {
-  .intro-actions #play {padding-inline:2px;font-size:14px}
-  .intro-actions .play,.play-full {display:none}
-  .play-short {display:inline}
-}
 .play {display:inline-block;border:.38em solid transparent;border-left:.63em solid currentColor;vertical-align:-.02em}
 .tools {top:var(--pad);right:var(--pad);display:flex;align-items:center;gap:12px}
 #archive {order:1}
@@ -97,21 +91,24 @@ dialog button {display:block;width:100%;margin-top:12px}
 #pause-actions #discard,#pause-actions #again {grid-column:1/-1}
 #finish-actions {display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
 #finish-actions button {margin:0;padding:9px;font-size:clamp(14px,3.8vw,16px)}
-#record-form {display:flex;align-items:center;gap:8px;margin:12px 0}
-#record-form input {min-width:0;height:44px;background:white;border:1px solid #acc1d0;border-radius:12px;padding:0 12px;cursor:text}
+#record-form {display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:6px 8px;margin:12px 0}
+#record-form input[type=text] {min-width:0;height:44px;background:white;border:1px solid #acc1d0;border-radius:12px;padding:0 12px;cursor:text}
 #record-form button {font-size:14px;min-height:44px;margin:0;width:auto;padding:6px 12px;flex:none}
-@media(max-width:450px){#record-form {display:grid;grid-template-columns:100%}}
+#remember-label,#record-source {grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:14px;color:#415362}
+#remember-label {min-height:34px;cursor:pointer}
+#record-source {display:block;user-select:text;overflow-wrap:anywhere;font-size:12px}
+#remember-player {width:20px;height:20px;accent-color:var(--blue)}
+@media(max-width:610px){
+  #record-form {grid-template-columns:minmax(0,1fr) auto}
+  #player-name {grid-column:1/-1}
+  #remember-label {grid-row:2}
+  #record-form input[type=text] {padding:0 8px}
+}
 @media(max-width:540px){#finish-actions {grid-template-columns:1fr}}
 .verdicts {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:10px;margin:12px 0}
 .verdicts>div {display:flex;flex-direction:column;min-width:0;background:#fff;padding:14px 16px;border-radius:16px}
 .verdicts b {display:block;font-size:14px;color:#415362;line-height:1.25}
 .extra {display:flex;flex-direction:column;flex:1;gap:5px;font-size:14px;line-height:1.35;font-weight:650}
-.crossing-summary {margin-top:auto;font-size:13px;font-weight:500;font-variant-numeric:tabular-nums}
-.crossing-summary caption {text-align:left;color:#415362;font-weight:750;margin:7px 0 2px;padding-top:8px;border-top:1px solid #dfe6e9}
-#results .crossing-summary :is(th,td) {padding:3px 2px;border:0}
-.crossing-summary th {font-weight:650;color:#415362}
-.crossing-summary td {overflow-wrap:anywhere}
-.crossing-summary td:first-child {width:38%}
 .verdict {font-size:clamp(20px,4.6vw,24px);line-height:1.16;font-weight:800;letter-spacing:-.025em;margin:7px 0}
 .verdict span {display:block;margin-top:5px;font-size:16px;line-height:1.3;letter-spacing:normal}
 .verdict[data-result="win"] {color:#216441}
@@ -188,13 +185,21 @@ th:first-child,td:first-child {text-align:left}
   #clock {padding:6px 14px;border-radius:16px}
   .stats {font-size:11px;padding:6px 0}
   .stats small {display:block;margin:0}
-  #horizontal {left:var(--pad);right:auto}
-  #vertical {right:var(--pad);left:auto}
-  .direction {padding:5px}
+  /* Привязываем кнопки к углам перекрёстка. Верхнюю полосу
+     оставляем для паузы, скорости и автоуправления. */
+  .tools {top:max(4px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));gap:5px}
+  .tools .round {min-height:44px;height:44px;width:44px}
+  #horizontal {top:calc(var(--cy) + var(--edge) + 5px)}
+  #vertical {bottom:auto;top:max(56px,calc(var(--cy) - var(--edge) - 72px))}
+  .direction {padding:4px 6px;grid-template-columns:24px auto;min-width:146px;font-size:13px;border-radius:14px}
+  .direction small {font-size:11px}
+  .direction span {font-size:22px}
+  .intro {width:min(252px,calc(var(--cx) - var(--edge) - var(--pad) - 9px))}
+  .intro-actions #play {font-size:13px;padding:4px 2px}
 }
 @media(orientation:landscape) and (max-height:460px) and (max-width:800px) {
-  .intro {padding:9px}
-  .intro h1 {font-size:min(2.75vw,20px)}
+  .intro {padding:7px 9px}
+  .intro h1 {font-size:min(2.7vw,17px)}
 }
 @media(orientation:portrait) and (max-height:700px), (orientation:portrait) and (min-aspect-ratio:4/5) {
   .intro {padding-block:10px}
@@ -224,9 +229,11 @@ th:first-child,td:first-child {text-align:left}
 }
 @media(orientation:portrait) and (max-width:480px) {
   .tools {gap:3px}
-  .intro h1 {font-size:min(4.65vw,22px);max-width:calc(100% - 92px);min-height:36px}
-  .intro {padding:8px 14px 12px}
-  .intro-actions {margin-top:5px}
+  .intro h1 {font-size:min(4.3vw,20px);max-width:calc(100% - 92px);min-height:34px}
+  .intro {padding:6px 12px 9px}
+  .intro p {margin:5px 0 7px;font-size:13px;line-height:1.2}
+  .intro .primary {min-height:44px;font-size:13px;padding:5px}
+  .intro #intro-footer {margin-top:5px}
   .tools:has(#archive:not([hidden])) {top:calc(var(--pad) + 3px);right:calc(var(--pad) + 6px)}
   .tools:has(#archive:not([hidden])) :is(#speed,#archive) {width:44px;height:44px;min-height:44px;box-shadow:none;background:#d6e4ec}
   #intro-footer #version {font-size:clamp(10px,2.85vw,12px);margin:0}
@@ -449,8 +456,28 @@ summary {font-weight:750;cursor:pointer;padding:12px 0}
 @media(orientation:landscape) and (max-height:450px){
   #version {font-size:10px}
   .intro {padding:6px 9px}
-  #choose {margin-top:5px}
+  .intro h1 {font-size:16px}
+  #intro-footer {margin-top:3px}
+  #choose {margin-top:6px}
+  #chosen {grid-row:1/3}
   #chosen {font-size:12px}
+}
+@media(orientation:landscape) and (max-width:640px) {
+  .intro {width:max(190px,calc(var(--cx) - var(--edge) - var(--pad) - 9px))}
+  .intro h1 {font-size:min(2.65vw,16px)}
+  .stats {font-size:10px}
+  .stats div {padding:0 .4em}
+  #horizontal {right:calc(100% - var(--cx) + var(--edge) + 6px)}
+  #vertical {left:min(calc(var(--cx) + var(--edge) + 6px),calc(100% - 160px))}
+}
+/* На компьютере оставляем видимым левый въезд даже в широком окне.
+   Размер светофора задаётся в em и следует за шрифтом заголовка. */
+@media(orientation:landscape) and (min-width:1000px) and (min-height:600px){
+  .intro {font-size:clamp(14px,1.8vh,16px);width:min(21em,calc(var(--cafe-left) - var(--pad) - 6px));padding:14px 16px}
+  .intro h1 {font-size:1.55em}
+  .intro p {font-size:1em;margin:8px 0 12px}
+  .intro .primary {font-size:1.05em;padding:9px 12px;min-height:46px}
+  #chosen {font-size:15px}
 }
 #settings,#endless {grid-column:1/-1}
 #scenarios :is(#settings,#endless) {background:white}

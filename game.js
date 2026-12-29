@@ -69,7 +69,7 @@ function updateFlow() {
     eventUntil=performance.now()+eventSeconds*1000;
   }
 }
-let pilot=false, autoTicks=0, sessionId, previousRecords;
+let pilot=false, autoTicks=0, sessionId, previousRecords, profile;
 // Смена названия не затрагивает ключ локального архива партий.
 $("game-title").textContent=config.title.trim();
 document.title=config.title.trim()+" — игра о городском движении";
@@ -151,6 +151,7 @@ function start(replay,seed) {
   state = startFrom(original);
   cyclic = startFrom(original);
   adaptive = startFrom(original);
+  profile=Records.openProfile(config.rememberPlayerByDefault);
   previousRecords=Records.list;
   sessionId=Date.now();
   while(Records.list.some(r=>r.id===sessionId)) sessionId++;
@@ -198,7 +199,8 @@ function notice(text) {
 // Сохраняем числа для всех трёх копий на одном шаге. После продолжения
 // партии новые проезды не должны менять уже записанные таблицы.
 function saveResult() {
-  const result=structuredClone({id:sessionId,gameVersion,detectorVersion:Traffic.detectorVersion,demoTicks,duration:state.ticks*config.step,planned:duration,
+  const result=structuredClone({id:sessionId,sourceId:profile.sourceId,playerName:profile.playerName,
+    gameVersion,detectorVersion:Traffic.detectorVersion,demoTicks,duration:state.ticks*config.step,planned:duration,
     scenario:{id:plan.id,title:plan.title,version:plan.version,seed:scenarioSeed},
     assisted:autoTicks*config.step,rates,turns,player:Traffic.report(state),auto:Traffic.report(cyclic),detectors:Traffic.report(adaptive)});
   if(state.ticks) Records.merge([result]);
@@ -319,6 +321,7 @@ function prepareReplay(result) {
   };
 }
 
+$("player-name").maxLength=Records.playerLimit;
 $("record-name").maxLength=Records.nameLimit;
 put($("record-limit"),Records.limit);
 function displayResult(result,kind="results") {
@@ -370,17 +373,29 @@ function displayResult(result,kind="results") {
   }
   show(kind);
   if(mode==="demo") prepareReplay(result);
-  const entry=Records.list.find(r=>r.id===result.id);
-  $("record-form").hidden=!entry;
+  const entry=Records.list.find(r=>r.id===result.id && r.sourceId===result.sourceId);
+  const form=$("record-form"), archived=mode==="demo";
+  form.hidden=!entry;
+  $("player-name").value=entry?.playerName || "";
   $("record-name").value=entry?.name || "";
-  $("record-form").onsubmit=event=>{
-    event.preventDefault();
-    const name=$("record-name").value.trim();
-    Records.rename(result.id,name);
+  // В истории редактируем только выбранную партию, даже если она из чужого файла.
+  $("remember-label").hidden=archived;
+  $("remember-player").checked=profile?.remember ?? config.rememberPlayerByDefault;
+  $("record-source").hidden=!archived;
+  put($("record-source"),entry?.sourceId ? "Код браузера · "+entry.sourceId : "Код браузера не записан");
+  function saveNames() {
+    if(!entry) return;
+    const name=$("record-name").value.trim(), playerName=$("player-name").value.trim();
+    Records.rename(entry.id,name,playerName,entry.sourceId);
+    if(!archived) Records.saveProfile(playerName,$("remember-player").checked);
     $("record-name").value=name;
+    $("player-name").value=playerName;
     $("backup").hidden=!Records.warning;
-    notice(Records.warning || (name ? "Название сохранено." : "Название удалено."));
-  };
+    notice(Records.warning || "Изменения сохранены.");
+  }
+  // Выход по кнопке или переход к другому полю тоже сохраняет подпись.
+  form.onchange=saveNames;
+  form.onsubmit=event=>{event.preventDefault();saveNames();};
   const title=kind==="pause" ? "Пауза" : result.planned>result.duration ? "Досрочно" : "Итоги партии";
   put($("heading"),title+" · "+playedText(result));
 }
@@ -391,11 +406,9 @@ function library() {
   if (!Records.list.length) box.textContent="Сохранённых партий пока нет.";
   for (const r of Records.list) {
     const button=document.createElement("button");
-    if(r.name || r.scenario) {
-      const title=document.createElement("strong");
-      title.textContent=[r.name,r.scenario?.title].filter(Boolean).join(" · ");
-      button.append(title);
-    }
+    const title=document.createElement("strong");
+    title.textContent=[r.playerName || "Без имени",r.name,r.scenario?.title].filter(Boolean).join(" · ");
+    button.append(title);
     button.append(new Date(r.id).toLocaleString("ru-RU")+" · "+playedText(r)+
       " · "+r.player.passengers+" пасс."+(r.planned!==undefined ? " · "+controlText(r) : ""));
     button.onclick=()=>displayResult(r);

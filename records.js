@@ -1,11 +1,44 @@
-// Локальная история. В браузере сохраняются только время, условия, итоговые
-// числа, интервалы сигналов и точки графиков. Данные не отправляются по сети.
+// Локальная история хранит результаты, графики, подписи и случайный код
+// источника. Выбор автоподстановки хранится отдельно и в JSON не попадает.
 "use strict";
 const Records = (() => {
   const key = "regulator.results.v1"; // Ключ этой игры в локальном хранилище.
   const limit = 50; // Сколько последних партий оставлять после объединения.
   const nameLimit = 80; // Длина названия в поле ввода и при импорте, в символах.
+  const playerLimit = 30; // Максимальная длина имени или псевдонима в поле и в JSON.
+  const profileKey = "regulator.profile.v1"; // Настройки этого браузера для новых партий.
   let list = [], warning = "", blocked = false;
+  let profile, profileWarning="";
+  const validSource=id=>typeof id==="string" && /^[a-f0-9]{32}$/.test(id);
+  const validPlayer=name=>typeof name==="string" && name.length<=playerLimit;
+
+  // Код означает общий источник партий. На одном устройстве могут играть
+  // разные люди, поэтому не переносим имя задним числом на весь архив.
+  function openProfile(rememberByDefault) {
+    if(profile) return profile;
+    try {
+      const saved=JSON.parse(localStorage.getItem(profileKey));
+      if(saved && validSource(saved.sourceId) && typeof saved.remember==="boolean" &&
+          validPlayer(saved.playerName)) return profile=saved;
+    } catch {
+      profileWarning="Не удалось прочитать профиль игрока. Проверьте хранилище браузера.";
+    }
+    const bytes=crypto.getRandomValues(new Uint8Array(16));
+    const sourceId=Array.from(bytes,n=>n.toString(16).padStart(2,"0")).join("");
+    profile={sourceId,remember:rememberByDefault,playerName:""};
+    saveProfile("",rememberByDefault);
+    return profile;
+  }
+  function saveProfile(name,remember) {
+    profile.remember=remember;
+    profile.playerName=remember ? name.trim() : "";
+    try {
+      localStorage.setItem(profileKey,JSON.stringify(profile));
+      profileWarning="";
+    } catch {
+      profileWarning="Браузер не сохранил настройки игрока. После перезагрузки проверьте имя и галочку.";
+    }
+  }
   const number = n => Number.isFinite(n) && n>=0;
   // Архивы первой версии без детализации продолжают открываться.
   function validFlows(side) {
@@ -117,6 +150,8 @@ const Records = (() => {
     const data=local && text.startsWith(prefix) ? JSON.parse(text.slice(prefix.length),expand) : JSON.parse(text);
     if (!Array.isArray(data) || data.length>limit || !data.every(r=>r &&
       Number.isSafeInteger(r.id) && r.id>0 && r.id<=8640000000000000 &&
+      (r.sourceId===undefined || validSource(r.sourceId)) &&
+      (r.playerName===undefined || validPlayer(r.playerName)) &&
       (r.name===undefined || (typeof r.name==="string" && r.name.length<=nameLimit)) &&
       (r.scenario===undefined || (r.scenario && typeof r.scenario.id==="string" &&
         /^[a-z_]{1,32}$/.test(r.scenario.id) && typeof r.scenario.title==="string" &&
@@ -139,24 +174,30 @@ const Records = (() => {
     blocked=true;
     warning="Браузер не открыл хранилище или история повреждена. Скачайте результаты до закрытия страницы.";
   }
+  // В двух браузерах время начала (id) может совпасть до миллисекунды.
+  const recordKey=r=>(r.sourceId || "")+":"+r.id;
   function merge(records) {
     // У всех сохранений партии один идентификатор. Оставляем самый
     // длинный сыгранный отрезок, даже если импортировали старый файл.
-    const all=new Map(list.map(r=>[r.id,r]));
+    const all=new Map(list.map(r=>[recordKey(r),r]));
     for(const r of records) {
-      const old=all.get(r.id);
+      const old=all.get(recordKey(r));
       const longer=!old || r.duration>old.duration ? r : old;
-      // Обновление статистики не должно затирать имя, заданное на паузе.
-      const name=old?.name || r.name;
-      all.set(r.id,name ? {...longer,name} : longer);
+      // Ручная правка важнее автосохранения или импортированной копии.
+      // Пустая строка означает, что подпись намеренно удалена.
+      const name=old?.name ?? r.name, playerName=old?.playerName ?? r.playerName;
+      all.set(recordKey(r),{...longer,name,playerName});
     }
     list=Array.from(all.values()).sort((a,b)=>b.id-a.id).slice(0,limit);
     persist();
   }
-  function rename(id,text) {
+  function rename(id,text,playerName,sourceId) {
     const name=text.trim();
     if(name.length>nameLimit) throw new Error("Сократите название до "+nameLimit+" символов.");
-    list=list.map(r=>r.id===id ? {...r,name} : r);
+    if(playerName!==undefined && !validPlayer(playerName))
+      throw new Error("Сократите имя игрока до "+playerLimit+" символов.");
+    list=list.map(r=>r.id===id && r.sourceId===sourceId ?
+      {...r,name,playerName:playerName?.trim() ?? r.playerName} : r);
     persist();
   }
   function persist() {
@@ -199,5 +240,6 @@ const Records = (() => {
     link.click();
     setTimeout(()=>URL.revokeObjectURL(link.href),1000);
   }
-  return {get list(){return list;},get warning(){return warning;},limit,nameLimit,merge,rename,discard,clear,parse,download};
+  return {get list(){return list;},get warning(){return [warning,profileWarning].filter(Boolean).join(" ");},
+    limit,nameLimit,playerLimit,openProfile,saveProfile,merge,rename,discard,clear,parse,download};
 })();

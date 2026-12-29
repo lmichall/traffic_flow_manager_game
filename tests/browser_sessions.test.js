@@ -28,9 +28,27 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.deepEqual(await p.evaluate(()=>config),require("./control_settings"));
   // Название можно менять в настройках. Проверяем пример, у которого
   // последняя буква первого слова раньше переносилась на вторую строку.
-  for(const [width,height] of [[1920,1080],[1366,768],[320,568],[390,844],[768,1024]]){
+  for(const [width,height] of [[1920,1080],[1889,851],[1366,768],[568,320],[667,375],[740,360],[844,390],[932,430],[320,568],[390,844],[768,1024]]){
     await p.setViewportSize({width,height});
     await p.evaluate(()=>resize());
+    assert.equal(await p.innerText("#play"),"Попробовать");
+    if(width>height && height<500) {
+      assert.ok(await p.evaluate(()=>$("play").scrollWidth<=$("play").clientWidth && $("play").offsetHeight>=44));
+      await p.evaluate(()=>start(false));
+      assert.ok(await p.evaluate(()=>{
+        const boxes=["horizontal","vertical","pause","speed","pilot","clock"].map(id=>$(id).getBoundingClientRect());
+        const [h,v]=boxes;
+        return h.right>innerWidth*.36 && v.left<innerWidth*.71 &&
+          boxes.every((r,i)=>r.top>=0 && r.bottom<=innerHeight && r.left>=0 && r.right<=innerWidth &&
+            boxes.slice(i+1).every(q=>r.right<=q.left || q.right<=r.left || r.bottom<=q.top || q.bottom<=r.top));
+      }),"Светофоры рядом с перекрёстком, все кнопки доступны при ширине "+width);
+      await p.evaluate(()=>home());
+    }
+    if(width===1889) assert.ok(await p.evaluate(()=>{
+      const card=$("intro").getBoundingClientRect();
+      return card.bottom<innerHeight*.43 && card.width<360 &&
+        $("play").offsetHeight>=44 && $("play").offsetHeight<=52;
+    }),"Карточка не перекрывает левый въезд на широком экране");
     assert.ok(await p.isVisible("#auto"));
     assert.ok(await p.isVisible("#speed"));
     assert.ok(await p.evaluate(()=>{
@@ -283,7 +301,8 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.ok(Number.isInteger(final[0].demoTicks));
   assert.ok((await text("summary")).includes(version));
   assert.deepEqual(final[0].detectors,final[0].player);
-  assert.deepEqual(await p.locator("#detector-extra tbody [data-change]").allTextContents(),["0","0"]);
+  assert.deepEqual(await p.locator('#detector-extra .crossing-summary[data-change="0"]').allTextContents(),
+    ["Пешеходы сделали столько же переходов","Общее ожидание перехода одинаковое"]);
   // Пешеходы и роверы учитываются вместе, знак ожидания обратен знаку переходов.
   await p.evaluate(()=>{
     const r=structuredClone(Records.list[0]);
@@ -296,12 +315,13 @@ test("Пауза, сохранение, помощь автомата и час 
     });
     displayResult(r);
   });
-  const compare=async id=>p.locator("#"+id+"-extra tbody tr").evaluateAll(rows=>
-    rows.map(r=>[...Array.from(r.cells,c=>c.textContent),r.cells[3].dataset.change]));
+  const compare=async id=>p.locator("#"+id+"-extra .crossing-summary").evaluateAll(rows=>
+    rows.map(r=>[r.textContent,r.dataset.change]));
+  assert.equal(await p.locator(".verdicts table").count(),0);
   assert.deepEqual(await compare("cycle"),[
-    ["Переходы","10","7","+3","1"],["Ожидание, мин","2","3","-1","1"]]);
+    ["Пешеходы сделали на 3 перехода больше","1"],["Общее ожидание перехода на 1 мин короче","1"]]);
   assert.deepEqual(await compare("detector"),[
-    ["Переходы","10","13","-3","-1"],["Ожидание, мин","2","1,3","+0,7","-1"]]);
+    ["Пешеходы сделали на 3 перехода меньше","-1"],["Общее ожидание перехода на 0,7 мин дольше","-1"]]);
   await p.evaluate(()=>{
     const r=structuredClone(Records.list[0]);
     for(const side of [r.player,r.auto,r.detectors]){
@@ -484,5 +504,48 @@ test("Пауза, сохранение, помощь автомата и час 
   await click("choose");
   await click("endless");
   assert.equal(await text("chosen"),"Город не спит · ∞");
+  // Безымянная партия и несколько разных подписей одного браузера.
+  await click("play");
+  await advance(3);
+  await click("pause");
+  const source=(await records())[0].sourceId;
+  assert.match(source,/^[a-f0-9]{32}$/);
+  assert.ok(await p.isChecked("#remember-player"));
+  await click("save-exit");
+  await click("play");
+  await advance(2);
+  await click("pause");
+  await p.fill("#player-name"," Лис ");
+  await p.evaluate(()=>$("record-form").requestSubmit());
+  await click("resume");
+  await advance(31);
+  await click("pause");
+  await click("save-exit");
+  assert.equal((await records())[0].playerName,"Лис");
+  assert.ok(!(await records())[1].playerName);
+  await p.reload();
+  await click("archive");
+  await p.locator("#records button").last().dispatchEvent("click");
+  assert.ok(await p.isHidden("#remember-player"));
+  assert.ok((await text("record-source")).includes(source));
+  await p.fill("#player-name","Гость");
+  await p.evaluate(()=>$("record-form").requestSubmit());
+  await click("close");
+  assert.match(await text("records"),/Гость/);
+  await click("close");
+  await click("play");
+  await advance(3);
+  await p.evaluate(()=>finish());
+  assert.equal(await p.inputValue("#player-name"),"Лис");
+  assert.ok((await records()).every(r=>r.sourceId===source));
+  await p.uncheck("#remember-player");
+  await click("close");
+  await p.reload();
+  await click("play");
+  await advance(3);
+  await click("pause");
+  assert.equal(await p.inputValue("#player-name"),"");
+  assert.ok(!await p.isChecked("#remember-player"));
+  assert.equal((await records())[1].playerName,"Лис");
   assert.deepEqual(errors,[]);
 });

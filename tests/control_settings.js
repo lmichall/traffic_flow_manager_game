@@ -3,6 +3,7 @@
 // находится в settings.js. Меняйте настройки самой игры только там.
 const settings = {
   title: "(Про)движение города",
+  rememberPlayerByDefault: true,
   rates: [950,420,610,390],
   seed: 7861,
   busShare: 0.052,
