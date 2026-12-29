@@ -333,32 +333,76 @@ const Traffic = (() => {
     state.request = axis===state.axis ? 1-axis : axis;
   }
 
-  // Решение сложного автомата по фактическому положению участников.
-  // Дальняя машина весит меньше ближней, при ожидании вес растёт.
-  // Перевес в 25% защищает от переключений при почти равных потоках.
+  // Один критерий для прогноза и фактического решения при включении жёлтого.
+  const finishesOnYellow=c=>c.turn===0 && c.speed>1 && -stop-c.front<c.speed*c.speed/(2*config.braking)+c.speed*0.35;
+
+  // Через сколько секунд передний бампер подойдёт к стоп-линии без лидера.
+  // Сначала учитываем реакцию и разгон, затем движение с постоянной скоростью.
+  function detectorArrival(c,distance,speed) {
+    const ramp=Math.max(0,(speed-c.speed)/c.acceleration);
+    const travel=ramp*(speed+c.speed)/2;
+    return c.wait+(distance>travel ? ramp+(distance-travel)/Math.max(speed,c.speed) :
+      (Math.sqrt(c.speed*c.speed+2*c.acceleration*distance)-c.speed)/c.acceleration);
+  }
+
+  // На каждом шаге выбираем, стоит ли продлевать зелёный до проезда
+  // очередной группы. Нет доступа к будущим прибытиям и результату игрока.
   function adaptiveSwitch(s) {
     if(s.age<config.green) return false;
-    const demand=[0,0], vehicles=[0,0];
+    const service=[], change=config.yellow+(config.clearance+config.maxClearance)/2;
+    let priority=0,waiting=0,queue=0,walk=0;
     s.lanes.forEach((lane,i)=>{
+      const active=i%2===s.axis;
+      let ready=0;
       for(const c of lane.cars){
-        const distance=-stop-c.front;
-        if(c.pass || distance>config.detectorRange) continue;
-        vehicles[i%2]++;
+        if(c.pass){
+          // Перед встречным потоком левый поворот может задержать весь ряд.
+          if(active && c.turn===-1 && !c.released) ready=change+3;
+          continue;
+        }
+        const distance=Math.max(0,-stop-c.front);
+        if(distance>config.detectorRange) break;
         const weight=1+c.passengers+(c.bus ? config.busPriority : 0);
-        const eta=distance/Math.max(3,c.speed);
-        demand[i%2]+=weight*(1+Math.min(c.delay,60)/30)/(1+eta/7);
+        const speed=Math.min(c.cruise,c.turn===1 ? config.rightSpeed : c.turn ? config.turnSpeed : c.cruise);
+        const eta=detectorArrival(c,distance,speed);
+        // Въезды работают параллельно, но обогнать лидера на своём нельзя.
+        // При старте в очереди часть реакции перекрывается с разгоном лидера.
+        const time=Math.max(ready,eta);
+        const gapTime=config.headway+(c.length+gap)/speed+(c.speed<1 ? c.reaction*.65 : 0);
+        ready=time+gapTime;
+        if(active) {
+          // Тем, кто уже пройдёт на жёлтый, продление ничего не даст.
+          if(!finishesOnYellow(c))
+            service.push({time:Math.max(.35,time),weight});
+        } else {
+          // Автобус может подъехать, пока меняется фаза. По мере ожидания
+          // растёт вес даже небольшой очереди на второстепенной дороге.
+          if(eta<=change+1) priority=Math.max(priority,weight);
+          waiting+=weight*(1+Math.min(c.delay,60)/60)*Math.min(1,(change+2)/Math.max(1,eta));
+          queue=Math.max(queue,ready);
+        }
       }
     });
-    for(const w of s.walkers) if(w.stage==="wait"){
-      demand[1-w.side%2]+=Math.max(1,w.people)*(1+w.delay/15);
+    for(const w of s.walkers) if(w.stage==="wait" && w.side%2===s.axis)
+      walk+=Math.max(1,w.people)*(1+(w.delay??0)/15);
+    if(!waiting && !walk) return false;
+    if(s.age>=config.maxGreen) return true;
+    // При тройном перевесе одной машины (обычно автобуса) не держим
+    // зелёный ради далёких машин. Близкой группе даём до 1,5 с на проезд.
+    if(priority>3*service.reduce((total,c)=>total+c.weight,0) && !service.some(c=>c.time<=1.5)) return true;
+    // Сравниваем дополнительные секунды ожидания поперечного потока
+    // с экономией для тех, кто иначе пропустит целую фазу и две смены.
+    // 0,35 — начальный вес пешехода, растущий с ожиданием. Коэффициент
+    // 0,55 учитывает, что часть подъезжающих ещё не начала терять время.
+    const cost=(waiting+walk*.35)*.55;
+    const saved=2*change+Math.min(config.busyGreen,Math.max(config.green,queue));
+    let riders=0;
+    for(const point of service.sort((a,b)=>a.time-b.time)){
+      if(point.time>config.maxGreen-s.age) break;
+      riders+=point.weight;
+      if(riders*saved>cost*point.time) return false;
     }
-    const next=demand[1-s.axis], current=demand[s.axis];
-    // Поток должен успеть разогнаться. На пустой дороге оставляем
-    // обычный минимум, на загруженной продлеваем его по числу машин.
-    const service=Math.min(config.busyGreen,config.green+3*Math.max(0,vehicles[s.axis]-1));
-    if(s.age<service) return false;
-    return next>0 && (s.age>=config.maxGreen ||
-      next*(1+s.age/config.maxGreen)>current*1.25);
+    return true;
   }
 
   // После раннего открытия зелёного завершающие проезд остаются старшими.
@@ -378,8 +422,7 @@ const Traffic = (() => {
       for (const [i, lane] of s.lanes.entries()) {
         if (i % 2 !== s.axis || held(lane)) continue;
         const c=lane.cars.find(v=>!v.pass);
-        if (c && c.turn===0 && c.speed>1 && !walkConflict(s,i,c,true) &&
-            -stop-c.front<c.speed*c.speed/(2*config.braking)+c.speed*0.35) c.pass=true;
+        if (c && finishesOnYellow(c) && !walkConflict(s,i,c,true)) c.pass=true;
       }
     } else if (s.phase === "yellow") {
       if (s.age < config.yellow) return;

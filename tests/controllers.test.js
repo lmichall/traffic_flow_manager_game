@@ -37,6 +37,57 @@ test("Нормальный цикл постоянный, сложный реа�
   assert.equal(phase("hard",4,true),"yellow");
   assert.equal(phase("hard",20),"yellow");
 });
+test("Автомат пересматривает решение после появления полного автобуса на боковой дороге",()=>{
+  for(const axis of [0,1]){
+    const s=scene();
+    s.axis=axis;
+    s.age=T.config.green;
+    // На зелёном видна разреженная группа. Ближайшая машина ещё далеко.
+    for(const distance of [38,52,66,79]) add(s,axis,-stop-distance,1).speed=8;
+    add(s,1-axis,-stop,1);
+    T.tick(s,"hard");
+    assert.equal(s.phase,"green");
+    add(s,1-axis,-stop-22,50,true).speed=8;
+    T.tick(s,"hard");
+    assert.equal(s.phase,"yellow");
+  }
+});
+
+test("Продление на зелёном пропускает близкий автобус, но не ждёт дальний",()=>{
+  for(const distance of [9,78]){
+    const s=scene();
+    s.age=T.config.maxGreen-3;
+    add(s,1,-stop-distance,45,true).speed=5;
+    add(s,0,-stop,1);
+    T.tick(s,"hard");
+    assert.equal(s.phase,distance===9 ? "green" : "yellow");
+  }
+});
+
+test("При пустой поперечной дороге зелёный держится до запроса пешехода",()=>{
+  const s=scene();
+  s.age=T.config.maxGreen;
+  T.tick(s,"hard");
+  assert.equal(s.phase,"green");
+  s.walkers.push({side:1,dir:1,stage:"wait",kind:"man",people:1,pace:1.4,y:-7.9});
+  T.tick(s,"hard");
+  assert.equal(s.phase,"yellow");
+});
+
+test("После смены основного потока автомат отдаёт больше зелёного другой оси",()=>{
+  const s=T.startFrom(T.create([1250,100,1250,100]));
+  run(s,180,"hard");
+  s.lanes.forEach((lane,i)=>{lane.rate=i%2 ? 1250 : 100;});
+  run(s,240,"hard");
+  // Оставляем минуту на смену фазы и разъезд прежней очереди.
+  function seconds(axis,start,end){
+    return T.history(s)[axis].filter(r=>r.color==="green").reduce((n,r)=>
+      n+Math.max(0,Math.min(end,r.start+r.duration)-Math.max(start,r.start)),0);
+  }
+  assert.ok(seconds(0,0,180)>seconds(1,0,180));
+  assert.ok(seconds(1,240,420)>seconds(0,240,420));
+});
+
 test("Сложный автомат обслужит малый поток при длительном ожидании",()=>{
   const s=scene();
   add(s,0,-stop);
