@@ -103,8 +103,9 @@ dialog button {display:block;width:100%;margin-top:12px}
 .verdicts {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:10px;margin:12px 0}
 .verdicts>div {background:#fff;padding:14px 16px;border-radius:16px}
 .verdicts b {display:block;font-size:14px;color:#415362;line-height:1.25}
-.verdicts>div>span {display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;font-weight:650}
+.verdicts>div>span {display:grid;gap:5px;font-size:14px;line-height:1.35;font-weight:650}
 .verdict {font-size:clamp(20px,4.6vw,24px);line-height:1.16;font-weight:800;letter-spacing:-.025em;margin:7px 0}
+.verdict span {display:block;margin-top:5px;font-size:16px;line-height:1.3;letter-spacing:normal}
 .verdict[data-result="win"] {color:#216441}
 .verdict[data-result="loss"] {color:#af3026}
 #summary {line-height:1.5;margin-top:8px}
@@ -295,7 +296,7 @@ summary {font-weight:750;cursor:pointer;padding:12px 0}
 #results h3 {margin:0;font-size:19px;letter-spacing:-.025em}
 #results {font-variant-numeric:tabular-nums}
 #awards {display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
-#awards span {color:#644400;background:#fff2c4;border:1px solid #e8cf81;border-radius:14px;padding:5px 10px;font-size:13px;font-weight:700}
+#awards span {color:#216441;background:#def3e5;border:1px solid #9bcbae;border-radius:14px;padding:5px 10px;font-size:13px;font-weight:700}
 #queue-plot {background:white;padding:16px;border-radius:18px}
 .plot-title {display:flex;align-items:center;justify-content:space-between;gap:8px}
 #plot-metric {min-width:0;min-height:44px;background:#edf3f7;border:1px solid #c3d6e4;color:#003d6c;font-weight:700}

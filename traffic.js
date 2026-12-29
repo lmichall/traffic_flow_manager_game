@@ -4,7 +4,8 @@
 "use strict";
 const Traffic = (() => {
   const config = typeof module !== "undefined" ? require("./settings.js") : settings;
-  const {step: dt, stop, entry, gap} = config;
+  // В старых наборах настроек одна граница для всех участников.
+  const {step: dt, stop, entry, vehicleEntry=entry, gap} = config;
   // Расширяем переход наружу, сохраняя место перед зеброй для поворота.
   const zebraEdge=stop-3.75, crosswalkWidth=2.5*1.35;
   const crosswalk=zebraEdge+crosswalkWidth/2;
@@ -45,6 +46,7 @@ const Traffic = (() => {
     if (!Number.isFinite(config.secondCrossing) || config.secondCrossing<0 || config.secondCrossing>1) invalid("secondCrossing");
     if (config.left+config.right>1) invalid("left и right");
     if (![0.02,0.025,0.05].includes(dt)) invalid("step");
+    if (!Number.isFinite(vehicleEntry) || vehicleEntry<100) invalid("vehicleEntry");
     if (entry<100 || gap<1 || gap>3 || stop!==16 || config.headway<0.7) invalid("entry, gap, stop или headway");
     if (config.maxBraking<config.braking) invalid("maxBraking");
     if (!Number.isInteger(config.seed)) invalid("seed");
@@ -470,11 +472,11 @@ const Traffic = (() => {
     if (lane.next <= 0) {
       const bus = random(lane)<config.busShare, r = random(lane);
       const turn = bus ? 0 : route(lane,r);
-      lane.pending.push(vehicle(lane, -entry, 0, bus, turn));
+      lane.pending.push(vehicle(lane, -vehicleEntry, 0, bus, turn));
       lane.next += 1.6 + (3600 / lane.rate - 1.6) * (0.25 + 1.5 * random(lane));
     }
     const tail = lane.cars.at(-1);
-    const space = tail ? tail.front - tail.length + entry - gap : Infinity;
+    const space = tail ? tail.front - tail.length + vehicleEntry - gap : Infinity;
     if (lane.pending.length && space >= 0) {
       const c = lane.pending.shift();
       c.speed = Math.min(c.cruise, space / 1.6);

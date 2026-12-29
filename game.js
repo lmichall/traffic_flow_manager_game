@@ -22,7 +22,10 @@ window.addEventListener("error", event=>{
   $("error").hidden=false;
   $("error").textContent="Ошибка игры. " + event.message;
 });
-let rates = config.rates.slice(), turns = Traffic.defaultTurns(), duration = Number($("duration").value);
+// Начальная партия, сброс и резерв для старых записей используют один вариант.
+const defaultRound=$("duration").querySelector("option[selected]");
+let rates = config.rates.slice(), turns = Traffic.defaultTurns(), duration = Number(defaultRound.value);
+$("duration").value=defaultRound.value;
 let state = create(rates), original, cyclic, adaptive;
 let demoTicks=0;
 let pilot=false, autoTicks=0, sessionId, previousRecords;
@@ -217,8 +220,16 @@ function showFlows(result,participants) {
 function verdict(node,player,auto) {
   const delta=Math.round((auto.delay-player.delay)/6)/10;
   node.dataset.result=delta>0 ? "win" : delta<0 ? "loss" : "tie";
-  put(node,delta===0 ? "Одинаковые потери времени с автоматом."
-    : (delta>0 ? "Вы сэкономили " : "Автомат сэкономил ")+Math.abs(delta).toLocaleString("ru-RU")+" пасс·мин.");
+  // Победитель определяется только по потерям пассажиров. У очереди
+  // и числа проехавших свой цвет, поскольку они могут дать другой результат.
+  put(node,delta===0 ? "Потери времени одинаковы" :
+    delta>0 ? "Вы выиграли по времени" : "Автомат выиграл по времени");
+  if(delta!==0) {
+    const saving=document.createElement("span");
+    put(saving,"Экономия — "+
+      Math.abs(delta).toLocaleString("ru-RU")+" пасс·мин.");
+    node.append(saving);
+  }
 }
 
 // Из истории воспроизводим спрос и плановую длительность. У старых файлов
@@ -231,12 +242,12 @@ function prepareReplay(result) {
   put($("replay-info"),possible ?
     "Новая партия с теми же потоками. Начальная расстановка может отличаться."+
     (!result.turns ? " Доли поворотов не сохранены, применим стандартные." : "")+
-    (!supported ? " Время раунда — 2 минуты." : "") :
+    (!supported ? " Время раунда — "+defaultRound.textContent+"." : "") :
     "Для повтора нужны потоки не более 1500 ТС/ч на каждом въезде.");
   $("replay").onclick=()=>{
     rates=result.rates.slice();
     turns=result.turns ? structuredClone(result.turns) : Traffic.defaultTurns();
-    duration=supported ? seconds : +$("duration").options[0].value;
+    duration=supported ? seconds : +defaultRound.value;
     state=create(rates,turns);
     start(false);
   };
@@ -405,7 +416,7 @@ function fill(values, percentages, seconds) {
   $("duration").value=seconds;
 }
 $("settings").onclick = ()=>{fill(rates,turns,duration);show("options");};
-$("defaults").onclick = ()=>fill(config.rates,Traffic.defaultTurns(),$("duration").options[0].value);
+$("defaults").onclick = ()=>fill(config.rates,Traffic.defaultTurns(),defaultRound.value);
 $("apply").onclick = ()=>{
   rates=inputs.map(el=>Number(el.rate.value));
   turns=inputs.map(el=>[+el.right.value,+el.left.value]);

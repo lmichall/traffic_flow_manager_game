@@ -72,6 +72,12 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.ok((await text("version")).includes(version));
   assert.ok(await p.evaluate(()=>[...document.querySelectorAll("script[src],link[rel=stylesheet]")]
     .every(el=>new URL(el.src || el.href).searchParams.get("v")===gameVersion)));
+  assert.equal(await p.evaluate(()=>duration),180);
+  await click("settings");
+  await p.selectOption("#duration","120");
+  await click("defaults");
+  assert.equal(await p.inputValue("#duration"),"180");
+  await click("close");
   // Авторство и полные условия должны читаться и при запуске без сервера.
   await click("info");
   assert.deepEqual(await p.locator("#about > p").allTextContents(),["Zheblienok Mikhail — автор идеи, разработчик и правообладатель игры."]);
@@ -228,6 +234,9 @@ test("Пауза, сохранение, помощь автомата и час 
   const final=await records();
   assert.equal(final.length,3);
   assert.equal(final[0].assisted,120);
+  assert.equal(await text("detector-verdict"),"Потери времени одинаковы");
+  assert.match(await text("detector-extra"),/Вы пропустили столько же пассажиров/);
+  assert.match(await text("detector-extra"),/Очереди одинаковой длины/);
   assert.equal(final[0].gameVersion,version);
   assert.equal(final[0].detectorVersion,await p.evaluate(()=>Traffic.detectorVersion));
   assert.ok(Number.isInteger(final[0].demoTicks));
@@ -238,9 +247,9 @@ test("Пауза, сохранение, помощь автомата и час 
     const r=structuredClone(Records.list[0]);
     r.auto.delay=r.player.delay+108;
     displayResult(r);
-    return [$("verdict").textContent,getComputedStyle($("verdict")).color];
+    return [$("verdict").firstChild.textContent,$("verdict").lastChild.textContent,getComputedStyle($("verdict")).color];
   });
-  assert.deepEqual(win,["Вы сэкономили 1,8 пасс·мин.","rgb(33, 100, 65)"]);
+  assert.deepEqual(win,["Вы выиграли по времени","Экономия — 1,8 пасс·мин.","rgb(33, 100, 65)"]);
   // Отдельно проверяем достижения и одновременный выигрыш по числу
   // пассажиров и проигрыш по потерям времени.
   await p.evaluate(()=>{
@@ -258,7 +267,10 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.match(await text("awards"),/Разгрузил перекрёсток/);
   assert.doesNotMatch(await text("awards"),/Эффективный регулировщик/);
   assert.equal(await p.getAttribute("#verdict","data-result"),"loss");
-  assert.match(await text("cycle-extra"),/\+10/);
+  assert.match(await text("verdict"),/Автомат выиграл по времени/);
+  assert.match(await text("cycle-extra"),/Вы пропустили на 10 пассажиров больше/);
+  assert.match(await text("cycle-extra"),/В вашей очереди на 2 ТС меньше/);
+  assert.equal(await p.locator("#awards span").first().evaluate(el=>getComputedStyle(el).color),"rgb(33, 100, 65)");
   await p.evaluate(()=>{
     const empty=Traffic.report(Traffic.startFrom(Traffic.create([0,0,0,0])));
     displayResult({id:1,duration:0,rates:[0,0,0,0],player:empty,auto:empty,detectors:empty});

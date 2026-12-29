@@ -9,6 +9,7 @@ const Results=(()=>{
     {label:"Детекторы",color:"#527344",dash:"2 4"}
   ];
   const format=n=>n===null ? "—" : n.toLocaleString("ru-RU",{maximumFractionDigits:1});
+  const passengerForms=new Intl.PluralRules("ru");
   const signed=n=>(n>0 ? "+" : "")+format(n);
   const mean=(sum,n)=>n ? sum/n : null;
   const demand=s=>s.metrics.initial+s.metrics.arrived;
@@ -47,9 +48,18 @@ const Results=(()=>{
   function summary(id,user,other) {
     const box=$(id);
     box.replaceChildren();
-    for(const [name,key,goal] of [["Пассажиры","passengers",1],["Очередь","queued",-1]]) {
+    for(const [key,goal] of [["passengers",1],["queued",-1]]) {
       const delta=user[key]-other[key], el=document.createElement("span");
-      el.textContent=name+" "+signed(delta)+(key==="queued" ? " ТС" : "");
+      const count=Math.abs(delta), change=delta>0 ? "больше" : "меньше";
+      if(key==="passengers") {
+        const form=passengerForms.select(count);
+        const unit=form==="many" ? "пассажиров" : "пассажира";
+        el.textContent=delta ? "Вы пропустили на "+format(count)+" "+unit+" "+change :
+          "Вы пропустили столько же пассажиров";
+      } else {
+        el.textContent=delta ? "В вашей очереди на "+format(count)+" ТС "+change :
+          "Очереди одинаковой длины";
+      }
       el.dataset.change=Math.sign(delta)*goal;
       box.append(el);
     }

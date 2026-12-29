@@ -3,6 +3,17 @@ const test=require("node:test");
 const assert=require("node:assert/strict");
 const T=require("../traffic");
 
+test("Новая машина появляется на заданном расстоянии от центра",()=>{
+  const {entry,vehicleEntry=entry,step}=T.config;
+  const s=T.create([600,0,0,0]);
+  const lane=s.lanes[0];
+  lane.cars=[];
+  lane.next=0;
+  T.tick(s,"hard");
+  const car=lane.cars[0];
+  assert.ok(Math.abs(car.front+vehicleEntry-car.speed*step)<0.01);
+});
+
 test("Текущие параметры игры загружаются и задают длительность сигналов",()=>{
   const s=T.startFrom(T.create());
   const {step,green,yellow,clearance,maxClearance,leftGap}=T.config;
