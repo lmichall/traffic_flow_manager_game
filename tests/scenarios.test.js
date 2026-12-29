@@ -11,6 +11,38 @@ function scene(id){
   return T.startFrom(T.create(plan(id).frames[0].slice(1),turns));
 }
 
+test("На девяти фиксированных стартах лёгкий не уступает циклам, затем потери снижаются",()=>{
+  // Настройки выпуска 0.6.1 зафиксированы отдельно. Изменение личных
+  // параметров в settings.js не должно менять контрольные условия.
+  const model=T.controlModel({leftGap:[2.7,3.6],green:8,maxClearance:3,
+    detectorLevels:{easy:25,medium:50,hard:100},vehicleEntry:116});
+  const c=model.config, turns=model.defaultTurns();
+  for(const item of S.list) {
+    const rates=item.frames ? item.frames[0].slice(1) : c.rates;
+    const start=model.create(item.initialRates || rates,turns);
+    for(let n=0;n<(item.warmupSeconds || 0)/c.step;n++) model.tick(start,"normal");
+    if(item.initialRates) S.apply(start,{rates},turns,c);
+    let previous;
+    for(const mode of ["normal","easy","medium","hard"]) {
+      const state=model.startFrom(start);
+      let before=-1;
+      while(state.ticks<item.seconds/c.step) {
+        const second=Math.floor(state.ticks*c.step);
+        if(item.frames && second!==before) {
+          S.apply(state,S.demand(item,second,0),turns,c);
+          before=second;
+        }
+        model.tick(state,mode);
+      }
+      const r=model.report(state);
+      const loss=[r.delay,r.delay+r.walkDelay+r.metrics.vehicleDelay];
+      if(previous) assert.ok(loss.every((value,i)=>value<=previous[i]),
+        item.title+" · "+mode+" · потери в секундах "+loss+" против "+previous);
+      previous=loss;
+    }
+  }
+});
+
 test("У каждого события есть подпись и источник на карте",()=>{
   for(const item of S.list) for(let t=0;t<item.seconds;t++){
     const flow=S.demand(item,t,123);

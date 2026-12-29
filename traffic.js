@@ -19,11 +19,24 @@ const Traffic = (() => {
   // левому повороту нужен дополнительный запас для прохода по дуге.
   const leftHold=-3.15, pairedHold=-4.85;
 
+  const levelNames={easy:"Лёгкий",medium:"Средний",hard:"Сложный"};
+  // Сохраняем фактические параметры только выбранного автомата. Изменение
+  // радиуса другого уровня не должно менять код турнирного задания.
+  function detectorProfile(id) {
+    if(!Object.hasOwn(levelNames,id)) throw new Error("Неизвестный уровень детекторов.");
+    return {id,title:levelNames[id],range:Math.min(config.detectorLevels[id],vehicleEntry-stop),
+      minGreen:config.green,
+      ...(id==="easy" ? {earlySwitch:config.easyEarlySwitch,cycle:config.cycle.slice()} : {}),
+      ...(id==="medium" ? {ratio:config.mediumRatio} : {}),
+      busPriority:id==="hard" ? config.busPriority : 0,
+      busyGreen:id==="hard" ? config.busyGreen : null,maxGreen:config.maxGreen};
+  }
+
   function validate() {
     const invalid = key => {throw new Error("Проверьте параметр " + key + " в settings.js и обновите страницу.");};
     if(typeof config.title!=="string" || !config.title.trim()) invalid("title (название игры)");
     for (const key of ["headway","busSpeed","busAcceleration","braking","maxBraking","turnSpeed","rightSpeed","walkInterval",
-      "green","yellow","clearance","maxClearance","maxGreen","detectorRange","angryStep","entry","gap","parkingPause"]) {
+      "green","yellow","clearance","maxClearance","maxGreen","angryStep","entry","gap","parkingPause"]) {
       if (!Number.isFinite(config[key]) || config[key] <= 0) invalid(key);
     }
     for (const key of ["reaction","speed","acceleration","cycle","leftGap"]) {
@@ -32,6 +45,13 @@ const Traffic = (() => {
           pair.some(x=>!Number.isFinite(x) || (key==="reaction" ? x<0 : x<=0)) ||
           (key!=="cycle" && pair[1]<pair[0])) invalid(key);
     }
+    if(!Object.hasOwn(levelNames,config.defaultDetectorLevel)) invalid("defaultDetectorLevel");
+    for(const id of Object.keys(levelNames)) {
+      const range=config.detectorLevels?.[id];
+      if(!Number.isFinite(range) || range<=0) invalid("detectorLevels."+id);
+    }
+    if(!Number.isFinite(config.easyEarlySwitch) || config.easyEarlySwitch<0) invalid("easyEarlySwitch");
+    if(!Number.isFinite(config.mediumRatio) || config.mediumRatio<=0) invalid("mediumRatio");
     if(config.maxClearance<config.clearance) invalid("maxClearance");
     if(!Number.isInteger(config.walkBatch) || config.walkBatch<3 || config.walkBatch>5) invalid("walkBatch");
     if(!Number.isFinite(config.walkMargin) || config.walkMargin<0 || config.walkMargin>1) invalid("walkMargin");
@@ -348,6 +368,35 @@ const Traffic = (() => {
       (Math.sqrt(c.speed*c.speed+2*c.acceleration*distance)-c.speed)/c.acceleration);
   }
 
+  // Лёгкий уровень видит занятость подходов. Если спрос есть с обеих
+  // сторон, ждёт обычной длительности фазы. Средний сравнивает текущий
+  // спрос без прогноза разгона и без дополнительного веса автобуса.
+  function simpleSwitch(s,id) {
+    if(s.age<config.green) return false;
+    const countPeople=id==="medium", range=config.detectorLevels[id];
+    let active=0, waiting=0;
+    s.lanes.forEach((lane,i)=>{
+      for(const c of lane.cars) {
+        if(c.pass) continue;
+        if(-stop-c.front>range) break;
+        const people=countPeople ? 1+c.passengers : 1;
+        if(i%2===s.axis) active+=people;
+        else waiting+=countPeople ? people*(1+Math.min(c.delay,60)/60) : 1;
+        if(!countPeople) break;
+      }
+    });
+    for(const w of s.walkers) if(w.stage==="wait" && w.side%2===s.axis)
+      waiting+=countPeople ? Math.max(1,w.people)*(1+(w.delay??0)/15) : 1;
+    if(!waiting) return false;
+    if(s.age>=config.maxGreen) return true;
+    // Короткий пробел в потоке не должен обрывать зелёный в начале фазы.
+    // Для пустого подхода разрешаем небольшое сокращение фазы.
+    if(!countPeople) return s.age>=config.cycle[s.axis]-(active ? 0 : config.easyEarlySwitch);
+    // На среднем уровне избегаем частых смен с потерями на жёлтом.
+    // Переключаем при заданном перевесе или сразу после разъезда.
+    return waiting>=config.mediumRatio*active;
+  }
+
   // На каждом шаге выбираем, стоит ли продлевать зелёный до проезда
   // очередной группы. Нет доступа к будущим прибытиям и результату игрока.
   function adaptiveSwitch(s) {
@@ -364,7 +413,7 @@ const Traffic = (() => {
           continue;
         }
         const distance=Math.max(0,-stop-c.front);
-        if(distance>config.detectorRange) break;
+        if(distance>config.detectorLevels.hard) break;
         const weight=1+c.passengers+(c.bus ? config.busPriority : 0);
         const speed=Math.min(c.cruise,c.turn===1 ? config.rightSpeed : c.turn ? config.turnSpeed : c.cruise);
         const eta=detectorArrival(c,distance,speed);
@@ -417,7 +466,8 @@ const Traffic = (() => {
   function signal(s, auto) {
     s.age = Math.round((s.age + dt) * 1000) / 1000;
     if (s.phase === "green") {
-      if (auto && s.request===null && (auto==="hard" ? adaptiveSwitch(s) : s.age>=config.cycle[s.axis]))
+      if (auto && s.request===null && (auto==="hard" ? adaptiveSwitch(s) :
+        auto==="medium" || auto==="easy" ? simpleSwitch(s,auto) : s.age>=config.cycle[s.axis]))
         select(s, 1 - s.axis);
       if (s.request === null || s.age < config.green || previousTraffic(s)) return;
       s.phase = "yellow";
@@ -991,7 +1041,7 @@ const Traffic = (() => {
     }
   }
   // Меняем при изменении логики детекторов, независимо от версии интерфейса.
-  const detectorVersion="2.0";
-  return {detectorVersion, config, pose, crosswalk, crosswalkWidth, walkGreen, volumes, defaultTurns, distribute, create, startFrom, select, stats, tick, history, report};
+  const detectorVersion="2.1";
+  return {detectorVersion, detectorProfile, config, pose, crosswalk, crosswalkWidth, walkGreen, volumes, defaultTurns, distribute, create, startFrom, select, stats, tick, history, report};
 })();
 if (typeof module !== "undefined") module.exports = Traffic;

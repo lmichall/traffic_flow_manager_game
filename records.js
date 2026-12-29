@@ -146,6 +146,19 @@ const Records = (() => {
     return data;
   }
   const prefix="compact-v1:";
+  // В историях до 0.6.1 уровня нет. Если он записан, проверяем границы
+  // и подпись до сохранения, чтобы повтор не запускал неизвестную программу.
+  function validDetector(p) {
+    return p && ["easy","medium","hard"].includes(p.id) &&
+      p.title===({easy:"Лёгкий",medium:"Средний",hard:"Сложный"})[p.id] &&
+      number(p.minGreen) && p.minGreen>0 && p.minGreen<=p.maxGreen &&
+      (p.id!=="easy" || (number(p.earlySwitch) && Array.isArray(p.cycle) && p.cycle.length===2 &&
+        p.cycle.every(t=>number(t) && t>0))) &&
+      (p.id!=="medium" || (number(p.ratio) && p.ratio>0)) &&
+      number(p.range) && p.range>0 && number(p.busPriority) && number(p.maxGreen) && p.maxGreen>0 &&
+      (p.id==="hard" ? number(p.busyGreen) && p.busyGreen>0 && p.busyGreen<=p.maxGreen :
+        p.busyGreen===null && p.busPriority===0);
+  }
   function parse(text,local=false) {
     const data=local && text.startsWith(prefix) ? JSON.parse(text.slice(prefix.length),expand) : JSON.parse(text);
     if (!Array.isArray(data) || data.length>limit || !data.every(r=>r &&
@@ -157,6 +170,7 @@ const Records = (() => {
         /^[a-z_]{1,32}$/.test(r.scenario.id) && typeof r.scenario.title==="string" &&
         r.scenario.title.length<=100 && Number.isSafeInteger(r.scenario.version) && r.scenario.version>0 &&
         Number.isSafeInteger(r.scenario.seed) && r.scenario.seed>=0 && r.scenario.seed<=4294967295)) &&
+      (r.detectorProfile===undefined || validDetector(r.detectorProfile)) &&
       (r.gameMode===undefined || (["normal","competition"].includes(r.gameMode) &&
         typeof r.completed==="boolean" && (r.gameMode!=="competition" ||
           (typeof r.competitionKey==="string" && r.competitionKey.length>0 && r.competitionKey.length<=12000)))) &&

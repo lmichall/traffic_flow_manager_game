@@ -28,6 +28,56 @@ class TestRating(unittest.TestCase):
         self.addCleanup(area.cleanup)
         self.root = Path(area.name)
 
+    def test_levels_and_filters(self):
+        """Смешанные выгрузки дают независимые места или единый зачёт по циклам."""
+        rows = [attempt(1, "a", 42), attempt(2, "a", 72), attempt(3, "b", 42),
+                attempt(4, "a", 90, "train"), attempt(5, "b", 45)]
+        for row, level in zip(rows, ["easy", "hard", "hard", "easy"]):
+            profile = dict(id=level, title=rr.LEVELS[level], range=25 if level == "easy" else 100,
+                           busPriority=0 if level == "easy" else 25, maxGreen=45,
+                           busyGreen=None if level == "easy" else 24)
+            profile["minGreen"] = 8
+            if level == "easy":
+                profile.update(earlySwitch=2, cycle=[18, 15])
+            sig = json.loads(row["competitionKey"])
+            sig[:2] = ["0.6.1", "2.1"]
+            sig[-1]["detectorProfile"] = profile
+            row.update(detectorProfile=profile, gameVersion="0.6.1", detectorVersion="2.1",
+                       competitionKey=json.dumps(sig))
+            if level == "easy":
+                row["detectors"]["delay"] += 50
+        (self.root / "games.json").write_text(json.dumps(rows))
+        games, _, errors = rr.read_games(rr.files(self.root, False))
+        self.assertTrue(errors.empty)
+        users = rr.players(games, self.root / "missing.xlsx")
+        data, _, _ = rr.summarize(games, users)
+        board, overall, _ = rr.ranking(data)
+        self.assertEqual(len(board), 5)
+        self.assertEqual(overall.groupby(rr.DIVISION)["Всего заданий"].first().to_dict(),
+                         {"Без уровня": 1, "Лёгкий": 2, "Сложный": 1})
+        self.assertEqual(overall["Место"].eq(1).sum(), 3)
+        data, _, _ = rr.summarize(games, users, split_by_level=False, game_version="0.6.1",
+                                   scenarios=["day"], date_from="2026-12-28",
+                                   date_to="2026-12-28", utc_offset=-1)
+        for mode in ("first", "last", "best", "mean", "median"):
+            board, overall, _ = rr.ranking(data, attempt=mode)
+            self.assertEqual(len(overall), 2)
+            self.assertEqual(board[rr.TASK].nunique(), 1)
+            self.assertEqual(board["Попыток"].sum(), 3)
+            self.assertTrue(board[rr.REFERENCE].eq("Циклы").all())
+        board, _, _ = rr.ranking(data)
+        self.assertEqual(board["Место"].tolist(), [1, 1])
+        self.assertAlmostEqual(board.iloc[0][rr.EFF], 2/3)
+        selected, _, _ = rr.summarize(games, users, detector_level="hard")
+        self.assertEqual(len(rr.ranking(selected)[0]), 2)
+        for settings in [dict(split_by_level="False"), dict(date_from="31.12.2026"),
+                         dict(scenarios="day"), dict(detector_level="unknown")]:
+            with self.assertRaises(ValueError):
+                rr.summarize(games, users, **settings)
+        games[0]["detectorProfile"]["range"] = 26
+        with self.assertRaisesRegex(ValueError, "Уровень"):
+            rr.validate(games[0])
+
     def test_histories(self):
         """Сохраняем финиш вместо паузы и исключаем прерванные и старые игры."""
         data = [attempt(1,"a",90,completed=False), attempt(1,"a",42), attempt(2,"a",72),

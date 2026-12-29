@@ -9,19 +9,23 @@ import json
 import math
 import re
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
 
 # Подписи столбцов совпадают в расчёте и в отчётах.
 TOTAL = "Потери, чел·мин"
-EFF = "К детекторам, %"
+EFF = "Экономия, %"
 NAME = "Игрок"
 SOURCE = "ID браузера"
 PERSON = "ID участника"
 GAME = "ID партии"
 TASK = "Задание"
+LEVEL = "Уровень"
+DIVISION = "Зачёт"
+REFERENCE = "Эталон"
+LEVELS = {"easy": "Лёгкий", "medium": "Средний", "hard": "Сложный", "archive": "Без уровня"}
 WHY = "Причина"
 DETECT = "Детекторы, чел·мин"
 CYCLE = "Циклы, чел·мин"
@@ -88,6 +92,28 @@ def validate(r):
         raise ValueError("Неверное название сценария")
     if "commands" in r and not isinstance(r["commands"], list):
         raise ValueError("Неверный список команд")
+    profile = r.get("detectorProfile")
+    if "detectorProfile" in r:
+        if not isinstance(profile, dict) or profile.get("id") not in ("easy", "medium", "hard") or (
+                LEVELS[profile["id"]] != profile.get("title") or not number(profile.get("range"))
+                or profile["range"] <= 0 or not number(profile.get("busPriority"))
+                or not number(profile.get("maxGreen")) or profile["maxGreen"] <= 0):
+            raise ValueError("Проверьте уровень и параметры детекторов в detectorProfile")
+        if not number(profile.get("minGreen")) or not 0 < profile["minGreen"] <= profile["maxGreen"]:
+            raise ValueError("Проверьте минимальное время зелёного сигнала")
+        if profile["id"] == "easy" and (not number(profile.get("earlySwitch")) or
+                not isinstance(profile.get("cycle"), list) or len(profile["cycle"]) != 2 or
+                not all(number(t) and t > 0 for t in profile["cycle"])):
+            raise ValueError("Проверьте параметры лёгкого уровня")
+        if profile["id"] == "medium" and (not number(profile.get("ratio")) or profile["ratio"] <= 0):
+            raise ValueError("Проверьте порог переключения среднего уровня")
+        if profile["id"] == "hard":
+            if not number(profile.get("busyGreen")) or not 0 < profile["busyGreen"] <= profile["maxGreen"]:
+                raise ValueError("Неверное время прогноза детекторов")
+        elif profile.get("busyGreen") is not None or profile["busPriority"] != 0:
+            raise ValueError("Указан дополнительный приоритет для неподходящего уровня")
+    elif r.get("detectorVersion") == "2.1":
+        raise ValueError("Не записан уровень детекторов")
     if r.get("gameMode") == "competition":
         sig = json.loads(r["competitionKey"])
         sc = r["scenario"]
@@ -97,8 +123,12 @@ def validate(r):
             raise ValueError("Условия расходятся с кодом задания")
         if not isinstance(sig[-1], dict) or not r.get("sourceId"):
             raise ValueError("Нет модели или кода браузера")
+        if sig[-1].get("detectorProfile") != profile:
+            raise ValueError("Уровень детекторов расходится с кодом задания")
         if not isinstance(r.get("startedAt"), str) or not isinstance(r.get("completed"), bool):
             raise ValueError("Нет времени старта или признака завершения")
+        if datetime.fromisoformat(r["startedAt"]).tzinfo is None:
+            raise ValueError("У времени старта отсутствует часовой пояс")
 
 
 def read_games(paths):
@@ -162,8 +192,28 @@ def losses(side):
         return (side["delay"] + driver + side["walkDelay"]) / 60
 
 
-def summarize(games, people):
-    """Одна строка на попытку. Неизвестные значения остаются пустыми."""
+def summarize(games, people, *, split_by_level=True, date_from=None, date_to=None,
+              utc_offset=0, scenarios=None, game_version=None, detector_level=None, tasks=None):
+    """Одна строка на попытку. Фильтры исключают из зачёта, но сохраняют исходные строки."""
+    if type(split_by_level) is not bool:
+        raise ValueError("SPLIT_BY_LEVEL должен быть True или False.")
+    if detector_level is not None and (not isinstance(detector_level, str) or detector_level not in LEVELS):
+        raise ValueError("DETECTOR_LEVEL должен быть easy, medium, hard, archive или None.")
+    for name, values in [("SCENARIOS", scenarios), ("TASKS", tasks)]:
+        if values is not None and (not isinstance(values, list) or not values or
+                                   not all(isinstance(v, str) and v.strip() for v in values)):
+            raise ValueError(f"{name} задайте непустым списком строк или None.")
+    if game_version is not None and (not isinstance(game_version, str) or not game_version.strip()):
+        raise ValueError("GAME_VERSION задайте строкой, например '0.6.1', или None.")
+    if type(utc_offset) not in (int, float) or not -12 <= utc_offset <= 14:
+        raise ValueError("UTC_OFFSET задайте в часах от −12 до +14.")
+    zone = timezone(timedelta(hours=utc_offset))
+    try:
+        start, end = [date.fromisoformat(d) if d is not None else None for d in (date_from, date_to)]
+    except (TypeError, ValueError) as exc:
+        raise ValueError("DATE_FROM и DATE_TO задайте в формате ГГГГ-ММ-ДД или None.") from exc
+    if start and end and start > end:
+        raise ValueError("DATE_FROM не может быть позже DATE_TO.")
     rows, flows, lights = [], [], []
     for r, who in zip(games, people.to_dict("records"), strict=True):
         s = r["player"]
@@ -171,8 +221,23 @@ def summarize(games, people):
         total, baseline = losses(s), losses(r.get("detectors", {}))
         mode = r.get("gameMode", "archive")
         duration = r.get("planned", r["duration"])
-        key = code(json.loads(r["competitionKey"])) if mode == "competition" else code([
-            mode, sc, r.get("rates"), r.get("turns"), duration, r.get("gameVersion"), r.get("demoTicks")])
+        profile = r.get("detectorProfile", {})
+        level = profile.get("id", "archive")
+        division = LEVELS[level] if split_by_level else "Все уровни"
+        if mode == "competition":
+            signature = json.loads(r["competitionKey"])
+            original = code(signature)
+            if not split_by_level:
+                # Только соперник меняется. Остальные условия должны совпасть.
+                signature[-1].pop("detectorProfile", None)
+            key = code(signature)
+        else:
+            original = key = code([mode, sc, r.get("rates"), r.get("turns"), duration,
+                                   r.get("gameVersion"), r.get("demoTicks"), profile])
+        began = datetime.fromtimestamp(r["id"]/1000, timezone.utc)
+        if mode == "competition":
+            began = datetime.fromisoformat(r["startedAt"]).astimezone(timezone.utc)
+        day = began.astimezone(zone).date()
         task = f"{sc.get('title', 'Архив')} · {duration/60:g} мин"
         reasons = []
         if mode != "competition":
@@ -183,8 +248,26 @@ def summarize(games, people):
             reasons.append("Помощь автомата или нет данных")
         if total is None or baseline is None or losses(r["auto"]) is None:
             reasons.append("Неполные измерения")
-        score = (baseline-total)/baseline if baseline and total is not None else math.nan
+        if (start and day < start) or (end and day > end):
+            reasons.append("Вне периода")
+        if scenarios is not None and sc.get("id") not in scenarios and sc.get("title") not in scenarios:
+            reasons.append("Другой сценарий")
+        if game_version is not None and r.get("gameVersion") != game_version:
+            reasons.append("Другая версия игры")
+        if detector_level is not None and level != detector_level:
+            reasons.append("Другой уровень")
+        if tasks is not None and key not in tasks:
+            reasons.append("Вне программы TASKS")
+        reference = baseline if split_by_level else losses(r["auto"])
+        score = (reference-total)/reference if reference and total is not None else math.nan
         row = {**who, TASK: key, "Сценарий": task, "Режим": mode, WHY: ", ".join(reasons),
+               DIVISION: division, LEVEL: LEVELS[level], "Код уровня": level,
+               "Радиус, м": profile.get("range"), "Приоритет ОТ": profile.get("busPriority"),
+               "Сокращение, с": profile.get("earlySwitch"), "Порог спроса": profile.get("ratio"),
+               "Мин. зелёный, с": profile.get("minGreen"),
+               "Прогноз зелёного, с": profile.get("busyGreen"), "Макс. зелёный, с": profile.get("maxGreen"),
+               "Исходное задание": original, REFERENCE: "Детекторы" if split_by_level else "Циклы",
+               "Дата турнира": day.isoformat(),
                TOTAL: total, EFF: score, DETECT: baseline, CYCLE: losses(r["auto"]),
                "Пассажиры": s["passengers"], "ТС": s["cars"], "Пик, ТС": s["maxQueue"],
                "Очередь, ТС": s["queued"], "Ждут, пасс.": m.get("waiting"),
@@ -197,7 +280,7 @@ def summarize(games, people):
                "Ожидание пеш., с": s["walkDelay"]/m["walkers"] if m.get("walkers") and "walkDelay" in s else None,
                "P95, с": m.get("peopleP95"), "P95 с роверами, с": m.get("p95"), "Максимум, с": m.get("longest"),
                "План, с": duration, "Сыграно, с": r["duration"], "Автомат, с": r.get("assisted"),
-               "Начало UTC": r.get("startedAt") or str(datetime.fromtimestamp(r["id"]/1000, timezone.utc)),
+               "Начало UTC": began.isoformat(),
                "Версия игры": r.get("gameVersion"), "Версия автомата": r.get("detectorVersion"),
                "Источник": sc.get("source"), "Вариант": sc.get("seed"), "Подготовка, с": sc.get("warmupSeconds"),
                "Заставка, с": r.get("demoRealSeconds"), "Заставка в модели, с": r.get("demoSimulationSeconds"),
@@ -207,7 +290,7 @@ def summarize(games, people):
         row["Версия сценария"] = sc.get("version")
         row["Исходные потоки, ТС/ч"] = json.dumps(r.get("rates"))
         row["Повороты, %"] = json.dumps(r.get("turns"))
-        common = {k: row[k] for k in (TASK, NAME, PERSON, SOURCE, GAME)}
+        common = {k: row[k] for k in (TASK, DIVISION, LEVEL, NAME, PERSON, SOURCE, GAME)}
         for k, label in [("people", "Переходы"), ("rovers", "Переходы роверов"), ("buses", "Автобусы")]:
             row[label] = sum(v[k] for v in s["directions"]) if s.get("directions") else None
         for side, label in [("player", "Игрок"), ("auto", "Циклы"), ("detectors", "Детекторы")]:
@@ -227,11 +310,13 @@ def summarize(games, people):
     data = pd.DataFrame(rows)
     for field in [*METRICS.values(), "P95, с", "Ждут, пасс.", EFF]:
         data[field] = pd.to_numeric(data[field])
-    # У одинаковых заданий оба эталонных результата должны совпадать.
+    # Циклы должны совпадать для всего задания. Разные детекторы
+    # сравниваем только в пределах исходной группы с одним профилем.
     complete = data.loc[data[WHY].eq("")]
-    for _, group in complete.groupby(TASK):
-        if group[[CYCLE, DETECT]].round(6).nunique().max() > 1:
-            data.loc[group.index, WHY] = "Разные результаты автоматов. Проверьте условия"
+    for group_key, field in [(TASK, CYCLE), ("Исходное задание", DETECT)]:
+        for _, group in complete.groupby(group_key):
+            if group[field].round(6).nunique() > 1:
+                data.loc[group.index, WHY] = "Разные результаты автоматов. Проверьте условия"
     return data, pd.DataFrame(flows), pd.DataFrame(lights)
 
 def ranking(data, metric="total_delay", attempt="best", tasks=None):
@@ -244,6 +329,8 @@ def ranking(data, metric="total_delay", attempt="best", tasks=None):
     program = sorted(eligible[TASK].unique()) if tasks is None else list(dict.fromkeys(tasks))
     if tasks is not None and (not program or set(program) - set(data[TASK])):
         raise ValueError("В списке заданий есть неизвестные коды. Сверьте его с таблицей заданий.")
+    # При явном списке учитываем и задания, по которым пока нет финиша.
+    required = data[data[TASK].isin(program)].groupby(DIVISION)[TASK].nunique()
     board, prizes = [], []
     for key, group in eligible.groupby(TASK):
         if key not in program:
@@ -258,7 +345,11 @@ def ranking(data, metric="total_delay", attempt="best", tasks=None):
             continue
         if attempt in ("mean", "median"):
             stats = valid.groupby(PERSON)[valid.select_dtypes("number").columns].agg(attempt)
-            winners = stats.join(valid.groupby(PERSON)[[NAME, TASK, "Сценарий"]].first()).reset_index()
+            winners = stats.join(valid.groupby(PERSON)[[NAME, TASK, "Сценарий", DIVISION, REFERENCE]].first()).reset_index()
+            for field in [LEVEL, "Код уровня", "Радиус, м", "Версия игры", "Версия автомата",
+                          "Прогноз зелёного, с", "Приоритет ОТ", "Сокращение, с", "Порог спроса"]:
+                winners[field] = winners[PERSON].map(valid.groupby(PERSON)[field].agg(
+                    lambda values: ", ".join(sorted(set(values.dropna().map(str))))))
             winners[SOURCE] = winners[PERSON].map(valid.groupby(PERSON)[SOURCE].agg(
                 lambda values: ", ".join(sorted(set(values)))))
         else:
@@ -278,22 +369,25 @@ def ranking(data, metric="total_delay", attempt="best", tasks=None):
             if not candidates.empty:
                 value = candidates[field].min() if minimize else candidates[field].max()
                 for _, winner in candidates[candidates[field].eq(value)].drop_duplicates(PERSON).iterrows():
-                    prizes.append({TASK: key, "Сценарий": winner["Сценарий"], "Номинация": label,
+                    prizes.append({DIVISION: winner[DIVISION], LEVEL: winner[LEVEL], TASK: key, "Сценарий": winner["Сценарий"], "Номинация": label,
                                    NAME: winner[NAME], PERSON: winner[PERSON], "Показатель": field, "Значение": value})
     if not board:
         return pd.DataFrame(), pd.DataFrame(), pd.DataFrame()
     table = pd.concat(board, ignore_index=True)
     table["Папка"] = table[TASK].map({k: f"task_{i:02}" for i, k in enumerate(sorted(table[TASK].unique()), 1)})
-    first = ["Сценарий", "Место", NAME, PERSON, target, EFF, "Попыток", SOURCE, TASK]
+    first = [DIVISION, "Сценарий", "Место", NAME, PERSON, target, EFF, REFERENCE, LEVEL, "Радиус, м", "Попыток", SOURCE, TASK]
     table = table[first + [k for k in table if k not in first]]
-    overall = table.groupby(PERSON).agg(**{NAME: (NAME, "first"), EFF: (EFF, "mean"),
-                "Пройдено": (EFF, "count"), "Побед над детекторами": (EFF, lambda s: (s > 0).sum()),
+    overall = table.groupby([DIVISION, PERSON]).agg(**{REFERENCE: (REFERENCE, "first"), NAME: (NAME, "first"), EFF: (EFF, "mean"),
+                "Пройдено": (EFF, "count"), "Побед над эталоном": (EFF, lambda s: (s > 0).sum()),
                 "Среднее место": ("Место", "mean"), "Медиана, %": (EFF, "median")}).reset_index()
-    overall["Всего заданий"] = len(program)
-    full = overall["Пройдено"].eq(len(program))
-    overall.insert(0, "Место", overall[EFF].where(full).rank(method="min", ascending=False).astype("Int64"))
+    overall["Всего заданий"] = overall[DIVISION].map(required)
+    full = overall["Пройдено"].eq(overall["Всего заданий"])
+    places = overall[EFF].where(full).groupby(overall[DIVISION]).rank(method="min", ascending=False)
+    overall.insert(1, "Место", places.astype("Int64"))
     overall["Статус"] = full.map({True: "Зачёт", False: "Предварительно"})
-    return table, overall.sort_values(["Место", EFF], ascending=[True, False]), pd.DataFrame(prizes)
+    return (table.sort_values([DIVISION, TASK, "Место"]),
+            overall.sort_values([DIVISION, "Место", EFF], ascending=[True, True, False]),
+            pd.DataFrame(prizes).sort_values([DIVISION, TASK]))
 
 
 def new_folder(root):
@@ -345,10 +439,10 @@ def export(folder, settings, data, flows, lights, people, errors, duplicates, ta
                  "Участники в зачёте и вне его", "Зачётные попытки", "Строки рейтинга"],
                "Количество": [len(data), len(duplicates), len(errors), people[PERSON].nunique(),
                               data[WHY].eq("").sum(), len(table)]})
-    group = ["Сценарий", NAME, PERSON, SOURCE, GAME, TASK]
+    group = [DIVISION, LEVEL, "Сценарий", NAME, PERSON, SOURCE, GAME, TASK]
     tabs = {"Сводка": summary, "Общий рейтинг": overall, "Рейтинг по сценариям": table,
             "Номинации": prizes, "Все партии": data, "Участники": people,
-            "Задания": data[["Сценарий", TASK, "Режим", "Версия игры", "Версия автомата",
+            "Задания": data[[DIVISION, LEVEL, "Радиус, м", "Сценарий", TASK, "Исходное задание", "Режим", "Версия игры", "Версия автомата",
                           "План, с", "Подготовка, с", "Вариант", "Код сценария", "Версия сценария",
                           "Исходные потоки, ТС/ч", "Повороты, %"]].drop_duplicates(),
             "Общественный транспорт": data[group+["Автобусы", "Пассажиры ОТ", "Задержка ОТ, с"]],
@@ -359,7 +453,7 @@ def export(folder, settings, data, flows, lights, people, errors, duplicates, ta
             "Методика": pd.DataFrame({"Параметр": list(settings)+["Потери людей", "Эффективность"],
                     "Значение": [str(v) for v in settings.values()]+[
                         "Сумма задержек пассажиров, водителей и пешеходов в минутах",
-                        "Доля времени, сэкономленного относительно детекторов"]})}
+                        "Доля времени, сэкономленного относительно автомата из колонки «Эталон»"]})}
     workbook(folder / "game_rating.xlsx", tabs)
     workbook(folder / "player_mapping.xlsx", {"Участники": people})
     (folder / "rating_settings.json").write_text(json.dumps(settings, indent=2, ensure_ascii=False,
@@ -368,15 +462,24 @@ def export(folder, settings, data, flows, lights, people, errors, duplicates, ta
 
 def charts(folder, data, table, overall, lights, top=15, dpi=150, show_auto=True):
     """На графиках только имена. Совпадающие имена различаем порядковым номером."""
-    import matplotlib.pyplot as plt
-    from matplotlib.colors import TwoSlopeNorm
-    from matplotlib.ticker import PercentFormatter
-
     if table.empty:
         print("Нет подходящих попыток для графиков. Посмотрите вкладки «Вне зачёта» и «Ошибки».")
         return
     if top is not None and (not isinstance(top, int) or top < 1):
         raise ValueError("TOP_N должен быть положительным целым числом или None.")
+    for division, group in overall.groupby(DIVISION, sort=False):
+        selected = table[table[DIVISION].eq(division)]
+        key = next((k for k, v in LEVELS.items() if v == division), "combined")
+        _division_charts(folder, data, selected, group, lights, top, dpi, show_auto, key, division)
+
+
+def _division_charts(folder, data, table, overall, lights, top, dpi, show_auto, key, division):
+    """Каждый зачёт получает отдельную тепловую карту и собственный список лидеров."""
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import TwoSlopeNorm
+    from matplotlib.ticker import PercentFormatter
+
+    reference_name = overall.iloc[0][REFERENCE]
     names, counts = {}, Counter()
     for person, name in overall[[PERSON, NAME]].itertuples(index=False, name=None):
         counts[name] += 1
@@ -401,7 +504,10 @@ def charts(folder, data, table, overall, lights, top=15, dpi=150, show_auto=True
         if field == EFF:
             ax.xaxis.set_major_formatter(PercentFormatter(1))
         if reference and show_auto:
-            for field2, color in [(DETECT, "#0069c0"), (CYCLE, "#b07030")]:
+            lines = [(CYCLE, "#b07030")]
+            if key != "combined":
+                lines.insert(0, (DETECT, "#0069c0"))
+            for field2, color in lines:
                 ax.axvline(sample[field2].iloc[0], color=color, linestyle="--", label=field2)
             ax.legend(loc="upper center", bbox_to_anchor=(.5, -.18), ncol=2)
         ax.margins(x=.18)
@@ -409,8 +515,8 @@ def charts(folder, data, table, overall, lights, top=15, dpi=150, show_auto=True
         ax.spines[:].set_visible(False)
         save(fig, target, name)
 
-    charts_dir = folder / "charts"
-    bars(overall.dropna(subset=["Место"]), EFF, "Городской зачёт · экономия времени", charts_dir, "overall")
+    charts_dir = folder / "charts" / key
+    bars(overall.dropna(subset=["Место"]), EFF, f"{division} · экономия времени · эталон «{reference_name}»", charts_dir, "overall")
     matrix = table.pivot(index=PERSON, columns=TASK, values=EFF).reindex(overall[PERSON].iloc[:top])
     if matrix.notna().any().any():
         fig, ax = plt.subplots(figsize=(max(8, matrix.shape[1]*1.3), max(3, len(matrix)*.45+2)))
@@ -424,12 +530,13 @@ def charts(folder, data, table, overall, lights, top=15, dpi=150, show_auto=True
                 if pd.notna(v):
                     ax.text(j, i, f"{v:+.1%}", ha="center", va="center",
                             color="white" if abs(v) > scale*.74 else "#142b3f")
-        ax.set_title("Экономия к детекторам · пустые клетки без результата", pad=14)
+        ax.set_title(f"{division} · экономия к эталону «{reference_name}» · пустые клетки без результата", pad=14)
         save(fig, charts_dir, "scenario_heatmap")
 
-    for index, (task, frame) in enumerate(table.groupby(TASK), 1):
-        target = folder / "scenarios" / f"task_{index:02}"
-        title = f"{index:02} · "+frame.iloc[0]["Сценарий"]
+    for task, frame in table.groupby(TASK):
+        subfolder = frame.iloc[0]["Папка"]
+        target = folder / "scenarios" / subfolder
+        title = subfolder.split("_")[-1]+" · "+frame.iloc[0]["Сценарий"]+" · "+division
         for field, file in [(EFF,"efficiency"),(TOTAL,"time_loss"),("Ожидание пеш., с","pedestrians"),
                             ("Задержка ОТ, с","public_transport"),("Очередь, ТС","queue")]:
             bars(frame, field, title+"\n"+field, target, file, field == TOTAL)
@@ -463,7 +570,8 @@ def charts(folder, data, table, overall, lights, top=15, dpi=150, show_auto=True
         fig, ax = plt.subplots(figsize=(11,4))
         labels = []
         for _, w in selected.head(5).iterrows():
-            for side in (["Игрок","Циклы","Детекторы"] if not labels and show_auto else ["Игрок"]):
+            controllers = ["Игрок", "Циклы"] if key == "combined" else ["Игрок", "Циклы", "Детекторы"]
+            for side in (controllers if not labels and show_auto else ["Игрок"]):
                 rows = phases[phases[SOURCE].eq(w[SOURCE]) & phases[GAME].eq(w[GAME]) & phases["Управление"].eq(side)]
                 for color, shade in [("green","#267255"),("yellow","#ffce4d"),("red","#c1493c")]:
                     seg = rows[rows["Цвет"].eq(color)][["Начало, с","Длина, с"]].to_numpy()

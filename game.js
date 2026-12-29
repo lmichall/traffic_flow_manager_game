@@ -6,7 +6,6 @@ const {config, tick, stats, create, startFrom, select} = Traffic;
 // Номер выпуска берём из адреса game.js в index.html. Все ресурсы
 // одного выпуска имеют общий номер, чтобы браузер обновил и модель, и стили.
 const gameVersion=new URL(document.currentScript.src).searchParams.get("v");
-$("version").textContent="v"+gameVersion+" · Детекторы "+Traffic.detectorVersion;
 // Время показа сообщения и стрелок на карте в реальных секундах.
 const eventSeconds=5;
 const speeds = [1, 2, 5]; // Доступные множители игрового времени.
@@ -35,15 +34,48 @@ let plan=Scenarios.list[0], scenarioSeed=0, flowSecond=-1, eventUntil=0;
 const custom={id:"custom",version:1,title:"Свой сценарий",question:"Сам настроил. Справишься?"};
 // Игрок выбирает режим один раз. Повтор из архива не меняет этот выбор.
 const modeKey="regulator.competition.v1";
+// Уровень хранится отдельно от сценария. Для повтора используем уровень
+// самой партии, не перезаписывая предпочтение игрока в браузере.
+const levelKey="regulator.detectorLevel.v1";
+const levelHelp={
+  easy:"Видит, есть ли машины и ждут ли пешеходы. Может раньше закрыть свободное направление.",
+  medium:"Считает людей в транспорте и у переходов. Чем дольше они ждут, тем выше их приоритет.",
+  hard:"Прогнозирует разгон и проезд очереди, учитывает ожидание пешеходов и даёт приоритет автобусам."
+};
+let detectorLevel=config.defaultDetectorLevel;
 let competition=config.competitionModeByDefault;
 try {
+  const level=localStorage.getItem(levelKey);
+  if(Object.hasOwn(levelHelp,level)) detectorLevel=level;
   const saved=localStorage.getItem(modeKey);
   if(saved!==null) competition=saved==="true";
 } catch { /* При недоступном хранилище выбор действует в этой вкладке. */ }
 let ranked=false, warmup=0, demoTicks=0, previewStart=performance.now(), roundInfo;
 let pauseStart=null, pauseSeconds=0, pauseCount=0, maxSpeed=1, commands=[];
 const regularHelp=$("instructions").textContent;
+function rangeText(profile) {
+  return "Дальность детекторов — "+profile.range+" м.";
+}
+for(const id of Object.keys(levelHelp)) {
+  const item=Traffic.detectorProfile(id);
+  const label=document.createElement("label"), radio=document.createElement("input");
+  radio.type="radio";
+  radio.name="detector-level";
+  radio.value=id;
+  radio.checked=id===detectorLevel;
+  radio.onchange=()=>{
+    detectorLevel=id;
+    reflectMode();
+    try {localStorage.setItem(levelKey,id);}
+    catch {notice("Браузер не сохранил уровень. Он действует до перезагрузки.");}
+  };
+  label.append(radio,item.title);
+  $("level-options").append(label);
+}
 function reflectMode() {
+  const detector=Traffic.detectorProfile(detectorLevel);
+  put($("version"),"v"+gameVersion+" · Детекторы "+Traffic.detectorVersion+" · "+detector.title);
+  put($("level-help"),levelHelp[detectorLevel]+" "+rangeText(detector));
   $("competition").checked=competition;
   $("scenario-cup").toggleAttribute("hidden",!competition);
   $("duration").querySelector('[value="0"]').disabled=competition;
@@ -183,12 +215,14 @@ function layout() {
 // исходный кадр, включая остаток текущей фазы и очередь за экраном.
 // Сравниваем только одинаковые условия. Сохраняем их точно, без округления
 // и без настроек внешнего вида. Короткий код для таблиц вычисляет блокнот.
-function taskKey() {
-  const {title,rememberPlayerByDefault,competitionModeByDefault,...model}=config;
+function taskKey(detectorProfile) {
+  const {title,rememberPlayerByDefault,competitionModeByDefault,defaultDetectorLevel,
+    detectorLevels,easyEarlySwitch,mediumRatio,busPriority,busyGreen,...model}=config;
+  model.detectorProfile=detectorProfile;
   return JSON.stringify([gameVersion,Traffic.detectorVersion,plan.id,plan.version,
     duration,rates,turns,warmup,scenarioSeed,model]);
 }
-function start(replay,seed,competitive=competition) {
+function start(replay,seed,competitive=competition,level=detectorLevel) {
   flowSecond=-1;
   if(!replay) {
     ranked=competitive && duration>0;
@@ -202,9 +236,10 @@ function start(replay,seed,competitive=competition) {
       if(plan.initialRates) Scenarios.apply(state,{rates},turns,config);
     }
     demoTicks=state.ticks;
-    roundInfo={gameMode:ranked ? "competition" : "normal",simulationStep:config.step,
+    const detectorProfile=Traffic.detectorProfile(level);
+    roundInfo={detectorProfile,gameMode:ranked ? "competition" : "normal",simulationStep:config.step,
       demoSimulationSeconds,demoRealSeconds,initialSimulationSeconds:demoTicks*config.step,
-      competitionKey:ranked ? taskKey() : undefined};
+      competitionKey:ranked ? taskKey(detectorProfile) : undefined};
     original = startFrom(state);
   }
   if(replay) roundInfo={...roundInfo,demoRealSeconds:0,demoSimulationSeconds:0};
@@ -387,6 +422,7 @@ function prepareReplay(result) {
     (result.gameMode==="competition" ? "Соревновательный режим. Старт фиксирован для текущей версии модели." :
       match.frames ? "Повторим сценарий с тем же порядком событий." :
       "Новая партия с теми же потоками. Начальная расстановка может отличаться.")+
+    " Уровень сложности при повторе — "+Traffic.detectorProfile(result.detectorProfile?.id ?? "hard").title+"."+
     (!result.turns ? " Доли поворотов не сохранены, применим стандартные." : "")+
     (!supported ? " Время раунда — "+defaultRound.textContent+"." : "") :
     "Для повтора нужны потоки не более 1500 ТС/ч на каждом въезде.");
@@ -397,7 +433,7 @@ function prepareReplay(result) {
     turns=result.turns ? structuredClone(result.turns) : Traffic.defaultTurns();
     duration=supported ? seconds : +defaultRound.value;
     state=create(rates,turns);
-    start(false,saved?.seed,result.gameMode==="competition");
+    start(false,saved?.seed,result.gameMode==="competition",result.detectorProfile?.id ?? "hard");
   };
 }
 
@@ -415,7 +451,8 @@ function displayResult(result,kind="results") {
   $("detector-result").hidden=!both;
   verdict($("verdict"),result.player,result.auto);
   if(both) {
-    put($("detector-label"),detectorLabel);
+    const level=result.detectorProfile ? "уровень сложности "+result.detectorProfile.title : "уровень не записан";
+    put($("detector-label"),detectorLabel+" · "+level);
     verdict($("detector-verdict"),result.player,result.detectors);
   }
   const help=result.assisted ? " · Автоуправление "+(both || oldDetector ? "по детекторам" : "по циклам")+
@@ -423,6 +460,7 @@ function displayResult(result,kind="results") {
   const episode=result.scenario;
   put($("summary"),(episode ? episode.title+" · v"+episode.version+" · " : "")+new Date(result.id).toLocaleString("ru-RU")+help+
     ". Начальный поток слева, сверху, справа и снизу — "+result.rates.join(", ")+" ТС/ч. "+
+    (result.detectorProfile ? rangeText(result.detectorProfile)+" " : "")+
     (result.gameVersion ? "Игра v"+result.gameVersion+" · Детекторы "+result.detectorVersion : "Версия не записана."));
 
   const columns=participants.map(([,side])=>side);
@@ -503,6 +541,7 @@ function library() {
     button.append(title);
     button.append(r.gameMode==="competition" ? (r.completed ? "Соревнование · " : "Соревнование вне зачёта · ") :
       r.gameMode==="normal" ? "Обычная игра · " : "Архив · ");
+    if(r.detectors) button.append(r.detectorProfile ? "Уровень сложности "+r.detectorProfile.title+" · " : "Уровень не записан · ");
     button.append(new Date(r.id).toLocaleString("ru-RU")+" · "+playedText(r)+
       " · "+r.player.passengers+" пасс."+(r.planned!==undefined ? " · "+controlText(r) : ""));
     button.onclick=()=>displayResult(r);
@@ -745,10 +784,10 @@ function frame(now) {
     let changed = false;
     while (elapsed >= config.step) {
       if(mode==="play" && plan.frames) updateFlow();
-      tick(state,mode==="demo" ? "normal" : pilot ? "hard" : false);
+      tick(state,mode==="demo" ? "normal" : pilot ? roundInfo.detectorProfile.id : false);
       if (mode === "play") {
         tick(cyclic,"normal");
-        tick(adaptive,"hard");
+        tick(adaptive,roundInfo.detectorProfile.id);
         if(pilot) autoTicks++;
       }
       elapsed -= config.step;

@@ -4,4 +4,8 @@
 const file=require("node:path").resolve(__dirname,"../traffic.js");
 const source=require("node:fs").readFileSync(file,"utf8");
 const load=require("node:vm").compileFunction(source+"\nreturn Traffic;",["settings","module"],{filename:file});
-module.exports=load(structuredClone(require("./control_settings")),undefined);
+function controlModel(overrides={}) {
+  return load(structuredClone({...require("./control_settings"),...overrides}),undefined);
+}
+module.exports=controlModel();
+module.exports.controlModel=controlModel;

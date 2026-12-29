@@ -100,15 +100,47 @@ test("Сложный автомат обслужит малый поток пр�
 test("Детектор не даёт приоритет автобусу за границей видимости",()=>{
   const s=scene();
   s.age=T.config.green;
-  const bus=add(s,0,-stop-T.config.detectorRange-1,70,true);
+  const bus=add(s,0,-stop-T.config.detectorLevels.hard-1,70,true);
   T.tick(s,"hard");
   assert.equal(s.phase,"green");
   bus.front+=2;
   T.tick(s,"hard");
   assert.equal(s.phase,"yellow");
 });
+test("На каждом уровне видимость ограничена, пустая дорога не вызывает смену",()=>{
+  for(const id of ["easy","medium","hard"]){
+    const s=scene();
+    s.age=T.config.maxGreen;
+    const bus=add(s,0,-stop-T.config.detectorLevels[id]-1,70,true);
+    T.tick(s,id);
+    assert.equal(s.phase,"green");
+    bus.front+=2;
+    T.tick(s,id);
+    assert.equal(s.phase,"yellow");
+    const levels=T.config.detectorLevels;
+    const saved=levels[id];
+    try {
+      levels[id]=0;
+      assert.throws(()=>T.create(),new RegExp("detectorLevels."+id));
+    } finally { levels[id]=saved; }
+  }
+});
+test("При одинаковой видимости средний считает людей, сложный даёт дополнительный приоритет ОТ",()=>{
+  function phase(id,people){
+    const s=scene();
+    s.age=T.config.green;
+    add(s,1,-stop-15,4);
+    add(s,0,-stop,people,true);
+    T.tick(s,id);
+    return s.phase;
+  }
+  assert.equal(phase("easy",60),"green");
+  assert.equal(phase("medium",60),"yellow");
+  assert.equal(phase("medium",4),"green");
+  assert.equal(phase("hard",4),"yellow");
+});
 test("Ошибочные ограничения сигналов и детекторов объясняют, что исправить",()=>{
-  for(const [key,value] of Object.entries({maxClearance:.5,busyGreen:2,maxGreen:3,detectorRange:0,
+  for(const [key,value] of Object.entries({easyEarlySwitch:-1,mediumRatio:0,maxClearance:.5,busyGreen:2,maxGreen:3,defaultDetectorLevel:"missing",
     busPriority:-1,walkMargin:-1,walkTimeGap:-1,walkBatch:6})){
     const saved=T.config[key];
     try {
