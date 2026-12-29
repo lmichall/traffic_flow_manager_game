@@ -2,7 +2,7 @@
 // Задаём положение и скорость машин, чтобы сравнить решения на одной дороге.
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const T=require("../traffic");
+const T=require("./control_model");
 const {step,stop}=T.config;
 
 function scene(){

@@ -2,7 +2,7 @@
 // Убираем случайные прибытия и меняем только то, что видит детектор.
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const T=require("../traffic");
+const T=require("./control_model");
 const {step,stop}=T.config;
 function run(s,seconds,auto=false){
   for(let n=0;n<Math.round(seconds/step);n++) T.tick(s,auto);

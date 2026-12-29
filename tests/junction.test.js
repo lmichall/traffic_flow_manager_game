@@ -1,7 +1,7 @@
 // Проверяем конфликтные манёвры на управляемых потоках. Запуск из корня: node --test.
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const T=require("../traffic");
+const T=require("./control_model");
 const {step,stop}=T.config;
 
 // Оставляем по паре машин на каждой встречной стороне, без внешнего спроса.

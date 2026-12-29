@@ -1,7 +1,7 @@
 // Запуск из корня: node --test. Проверяем модель на заданных потоках без браузера.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const T = require("../traffic");
+const T = require("./control_model");
 const {step, stop, gap} = T.config;
 function run(s, seconds, auto = false) {
   for (let i = 0; i < Math.round(seconds / step); i++) T.tick(s, auto);

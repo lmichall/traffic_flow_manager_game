@@ -39,6 +39,9 @@
 !/tests/
 /tests/*
 !/tests/browser_sessions.test.js
+!/tests/control_settings.js
+!/tests/control_model.js
+!/tests/current_settings.test.js
 !/tests/controllers.test.js
 !/tests/junction.test.js
 !/tests/metrics.test.js

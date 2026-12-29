@@ -2,7 +2,7 @@
 // Из корня проекта запустите node --test tests/metrics.test.js.
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const T=require("../traffic");
+const T=require("./control_model");
 const {step,stop}=T.config;
 function run(s,seconds){
   for(let n=0;n<Math.round(seconds/step);n++) T.tick(s);

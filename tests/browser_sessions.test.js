@@ -19,7 +19,13 @@ test("Пауза, сохранение, помощь автомата и час 
   // Подменяем только запрос следующего кадра. Шаги модели, таймер,
   // переключения, статистика и сохранение выполняются самой игрой.
   await p.addInitScript(()=>{window.requestAnimationFrame=fn=>{window.nextFrame=fn;};});
+  // В изолированной вкладке подменяем только файл настроек. При повторном
+  // открытии страницы и проверке истории используется тот же набор.
+  await p.route("**/settings.js",route=>route.fulfill({
+    path:path.join(__dirname,"control_settings.js"),contentType:"application/javascript"
+  }));
   await p.goto(pathToFileURL(path.resolve(__dirname,"../index.html")).href);
+  assert.deepEqual(await p.evaluate(()=>config),require("./control_settings"));
   // Название можно менять в настройках. Проверяем пример, у которого
   // последняя буква первого слова раньше переносилась на вторую строку.
   for(const [width,height] of [[1920,1080],[1366,768],[390,844],[768,1024]]){

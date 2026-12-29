@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const vm = require("node:vm");
 const fs = require("node:fs");
 const path = require("node:path");
-const T = require("../traffic");
+const T = require("./control_model");
 const code = fs.readFileSync(path.join(__dirname,"..","records.js"),"utf8");
 
 function load(storage) {

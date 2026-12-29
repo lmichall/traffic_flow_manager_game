@@ -2,7 +2,7 @@
 // Из корня проекта запустите node --test. Никаких внешних данных не требуется.
 const test=require("node:test");
 const assert=require("node:assert/strict");
-const T=require("../traffic");
+const T=require("./control_model");
 const {step,stop}=T.config;
 function run(s,seconds) {
   for(let i=0;i<Math.round(seconds/step);i++) T.tick(s);
