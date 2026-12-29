@@ -28,10 +28,15 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.deepEqual(await p.evaluate(()=>config),require("./control_settings"));
   // Название можно менять в настройках. Проверяем пример, у которого
   // последняя буква первого слова раньше переносилась на вторую строку.
-  for(const [width,height] of [[1920,1080],[1366,768],[390,844],[768,1024]]){
+  for(const [width,height] of [[1920,1080],[1366,768],[320,568],[390,844],[768,1024]]){
     await p.setViewportSize({width,height});
     await p.evaluate(()=>resize());
     assert.ok(await p.isVisible("#auto"));
+    assert.ok(await p.isVisible("#speed"));
+    assert.ok(await p.evaluate(()=>{
+      const box=id=>$(id).getBoundingClientRect();
+      return box("speed").left>=box("game-title").right && box("speed").right<=box("archive").left;
+    }),"Скорость и история не закрывают заголовок при ширине "+width);
     assert.ok(await p.evaluate(()=>{
       const a=$("archive").getBoundingClientRect(), title=$("game-title").getBoundingClientRect();
       return a.right<=innerWidth && a.top<innerHeight/4 && a.left>=title.right;
@@ -86,9 +91,18 @@ test("Пауза, сохранение, помощь автомата и час 
   await click("defaults");
   assert.equal(await p.inputValue("#duration"),"180");
   await click("close");
+  assert.ok(await p.isVisible("#scenarios"));
+  assert.equal(await text("close"),"Закрыть");
+  assert.ok(await p.locator("#close").evaluate(el=>el.classList.contains("secondary")));
+  assert.ok(await p.evaluate(()=>["settings","endless"].every(id=>{
+    const button=$(id);
+    return getComputedStyle(button).backgroundColor==="rgb(255, 255, 255)" &&
+      button.offsetWidth===$("scenarios").clientWidth && !!button.querySelector("strong");
+  })));
+  await click("close");
   // Авторство и полные условия должны читаться и при запуске без сервера.
   await click("info");
-  assert.deepEqual(await p.locator("#about > p").allTextContents(),["Zheblienok Mikhail — автор идеи, разработчик и правообладатель игры."]);
+  assert.deepEqual(await p.locator("#about > p").allTextContents(),["Автор - Zheblienok Mikhail"]);
   await p.locator("#terms summary").dispatchEvent("click");
   const license=require("node:fs").readFileSync(path.resolve(__dirname,"../LICENSE"),"utf8");
   assert.equal(await text("terms div"),license.trim().replaceAll("\r\n","\n"));
@@ -336,6 +350,8 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.ok(await p.isVisible("#play"));
   await click("choose");
   await click("settings");
+  assert.equal(await text("heading"),"Настроить свой сценарий");
+  assert.equal(await text("apply"),"Сохранить настройки движения");
   assert.equal(await text("close"),"Отмена");
   assert.equal(await text("defaults"),"Восстановить по умолчанию");
   assert.ok(await p.evaluate(()=>["apply","defaults","close"].every(id=>
@@ -358,7 +374,27 @@ test("Пауза, сохранение, помощь автомата и час 
   await click("choose");
   assert.equal(await p.locator("[data-scenario]").count(),8);
   await p.locator('[data-scenario="wave"]').dispatchEvent("click");
+  await click("speed");
+  await click("speed");
+  assert.equal(await text("speed"),"×5");
+  // Оставляем заставку дольше всей партии. Первую волну пользователь
+  // должен встретить только после нажатия кнопки запуска.
+  assert.ok(await p.evaluate(()=>{
+    const draw=city.draw;
+    city.draw=()=>{};
+    for(let i=0;i<150;i++) window.nextFrame(last+250);
+    city.draw=draw;
+    return state.ticks*config.step>180 && $("event").hidden && !state.lanes[0].period;
+  }));
   await click("play");
+  assert.equal(await text("speed"),"×1");
+  assert.equal(await text("time"),"03:00");
+  assert.equal(await p.evaluate(()=>state.ticks),0);
+  assert.ok(await p.evaluate(()=>{
+    const {counts}=stats(state);
+    return directions.every((button,i)=>button.querySelector("small").textContent===
+      "Очередь "+(counts[i]+counts[i+2])+" ТС");
+  }));
   await advance(2);
   assert.match(await text("event"),/Соседний светофор/);
   assert.match(await text("horizontal"),/Нажми/);

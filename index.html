@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#a7c875">
   <title>Игра о городском движении</title>
-  <link rel="stylesheet" href="style.css?v=0.5.0">
-  <script defer src="settings.js?v=0.5.0"></script>
-  <script defer src="scenarios.js?v=0.5.0"></script>
-  <script defer src="traffic.js?v=0.5.0"></script>
-  <script defer src="city.js?v=0.5.0"></script>
-  <script defer src="records.js?v=0.5.0"></script>
-  <script defer src="results.js?v=0.5.0"></script>
-  <script defer src="game.js?v=0.5.0"></script>
+  <link rel="stylesheet" href="style.css?v=0.5.1">
+  <script defer src="settings.js?v=0.5.1"></script>
+  <script defer src="scenarios.js?v=0.5.1"></script>
+  <script defer src="traffic.js?v=0.5.1"></script>
+  <script defer src="city.js?v=0.5.1"></script>
+  <script defer src="records.js?v=0.5.1"></script>
+  <script defer src="results.js?v=0.5.1"></script>
+  <script defer src="game.js?v=0.5.1"></script>
 </head>
 <body>
   <canvas id="city" aria-label="Перекрёсток с четырьмя въездами. Состояние сигналов показано на кнопках направлений."></canvas>
@@ -42,7 +42,7 @@
         <svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1 7M3 4v6h6M12 7v6l4 2"/></svg>
       </button>
       <button class="round" id="pilot" hidden aria-pressed="false" title="Автоуправление по детекторам">Автоуправление</button>
-      <button class="round" id="speed" hidden aria-label="Скорость игры">×1</button>
+      <button class="round" id="speed" aria-label="Скорость игры">×1</button>
       <button class="round" id="pause" hidden aria-label="Пауза">
         <svg viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="5"/></svg>
       </button>
@@ -65,11 +65,11 @@
       <button id="dismiss" type="button" aria-label="Закрыть окно">×</button>
     </header>
     <section id="scenarios" hidden>
-      <button id="settings" class="secondary">Настроить свой</button>
+      <button id="settings"><strong>Настроить свой сценарий</strong><span>Выберите время раунда, потоки и доли поворотов на каждом въезде.</span></button>
       <div id="choices"></div>
     </section>
     <section id="about" hidden>
-      <p><strong>Zheblienok Mikhail</strong> — автор идеи, разработчик и правообладатель игры.</p>
+      <p>Автор - Zheblienok Mikhail</p>
       <a class="source" href="https://github.com/lmichall/traffic_flow_manager_game" target="_blank" rel="noopener noreferrer">Репозиторий проекта на GitHub ↗</a>
       <details id="terms">
         <summary>Условия использования</summary>
@@ -109,7 +109,7 @@ Zheblienok Mikhail (правообладатель) предоставляет �
     </div>
     <div id="options" hidden>
       <div id="option-actions">
-        <button id="apply" class="primary">Применить и обновить сцену</button>
+        <button id="apply" class="primary">Сохранить настройки движения</button>
         <button id="defaults" class="secondary">Восстановить по умолчанию</button>
       </div>
       <label class="duration">Время раунда

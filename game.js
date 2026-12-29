@@ -94,11 +94,10 @@ function refresh() {
     const next = state.request === axis;
     const tag = open ? "open" : next ? "next" : "closed";
     if (button.dataset.state !== tag) button.dataset.state = tag;
-    const status = open ? (state.request===null ? "Закрыть" : "Сейчас") :
-      next ? "Далее" : green ? "Открыть" : "Смена";
-    put(button.querySelector("em"),!green || state.request!==null ? "Смена сигнала" :
-      pilot ? "Взять управление" : "Нажми для смены");
-    put(button.querySelector("small"), status + " · " + (counts[axis] + counts[axis+2]) + " ТС");
+    const action=next ? "Далее" : !green || state.request!==null ? "Смена сигнала" :
+      pilot ? "Взять управление" : open ? "Нажми, чтобы закрыть" : "Нажми, чтобы открыть";
+    put(button.querySelector("em"),action);
+    put(button.querySelector("small"),"Очередь "+(counts[axis]+counts[axis+2])+" ТС");
   });
   const min = Math.max(0, Math.ceil(config.green - state.age));
   put($("hint"), !green ? (state.phase === "yellow" ? "Жёлтый сигнал" : "Освобождаем перекрёсток")
@@ -113,7 +112,8 @@ function layout() {
   put($("chosen"),plan.title+(plan.id==="city" && !duration ? " · ∞" : ""));
   $("event").hidden=true;
   for (const id of ["auto","intro","archive"]) $(id).hidden = !demo;
-  for (const id of ["controls","clock","pause","speed","pilot","loss","hint"]) $(id).hidden = demo;
+  for (const id of ["controls","clock","pause","pilot","loss","hint"]) $(id).hidden = demo;
+  // Ускорение заставки не должно отнимать первые секунды новой партии.
   speed = 1;
   put($("speed"), "×1");
   elapsed = 0;
@@ -154,7 +154,7 @@ function home() {
 }
 
 function show(kind) {
-  put($("heading"), {scenarios:"Выберите сценарий",about:config.title,options:"Настроить движение",results:"Итоги партии",pause:"Пауза",library:"История партий"}[kind]);
+  put($("heading"), {scenarios:"Выберите сценарий",about:config.title,options:"Настроить свой сценарий",results:"Итоги партии",pause:"Пауза",library:"История партий"}[kind]);
   for (const id of ["options","library","about","scenarios"]) $(id).hidden=kind!==id;
   $("instructions").hidden = $("pause-actions").hidden = kind!=="pause";
   $("results").hidden = kind!=="pause" && kind!=="results";
@@ -163,7 +163,7 @@ function show(kind) {
   $("finish-actions").hidden=!report;
   $("replay").hidden=$("replay-info").hidden=!archived;
   $("record-form").hidden=true;
-  $("close").className=report || kind==="options" ? "secondary" : "minor";
+  $("close").className=report || kind==="options" || kind==="scenarios" ? "secondary" : "minor";
   if(report) $("finish-actions").append($("again"),$("close"));
   else $(kind==="options" ? "option-actions" : "footer-actions").append($("close"));
   if(kind==="pause") $("pause-actions").append($("again"));
@@ -483,9 +483,12 @@ $("choose").onclick=()=>{
     choices.append(button);
     if(item.id==="city") {
       const endless=document.createElement("button");
-      endless.className="secondary";
+      const title=document.createElement("strong");
+      title.textContent="Город не спит — время без ограничений";
+      const description=document.createElement("span");
+      description.textContent="События меняются каждые 45 секунд. Завершите партию через меню паузы.";
       endless.setAttribute("aria-pressed",String(item===plan && !duration));
-      endless.textContent="Город не спит · Без ограничения";
+      endless.append(title,description);
       endless.id="endless";
       endless.onclick=()=>choosePlan(item,0);
       choices.append(endless);
@@ -546,7 +549,15 @@ function dismissMenu() {
   else if (mode==="demo" && !$("results").hidden) library();
   else modal.close();
 }
-$("close").onclick=$("dismiss").onclick=dismissMenu;
+// Отмена возвращает к выбору без применения ползунков. Крестик, Esc
+// и нажатие за пределами окна по-прежнему закрывают всё меню.
+$("close").onclick=()=>{
+  if(!$("options").hidden) {
+    show("scenarios");
+    $("settings").focus();
+  } else dismissMenu();
+};
+$("dismiss").onclick=dismissMenu;
 modal.oncancel=event=>{
   event.preventDefault();
   dismissMenu();

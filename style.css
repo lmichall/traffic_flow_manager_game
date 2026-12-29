@@ -49,6 +49,8 @@ h1 {display:flex;width:max-content;align-items:center;gap:.32em;font-size:2.06em
 }
 .play {display:inline-block;border:.38em solid transparent;border-left:.63em solid currentColor;vertical-align:-.02em}
 .tools {top:var(--pad);right:var(--pad);display:flex;align-items:center;gap:12px}
+#archive {order:1}
+.tools:has(#archive:not([hidden])) #speed {width:48px}
 .pill,.round {display:flex;align-items:center;justify-content:center;border-radius:50px}
 .pill {min-height:44px;font-size:15px;gap:10px;font-weight:700;padding:10px 20px}
 .pill i {background:#269d66;width:10px;height:10px;border-radius:50%;box-shadow:0 0 0 4px #269d6622}
@@ -130,7 +132,7 @@ th:first-child,td:first-child {text-align:left}
 @media(orientation:portrait){
   .intro {width:calc(100% - 2*var(--pad));font-size:clamp(14px,2.15vw,20px)}
   /* Оставляем место для кнопок, если название игры стало длиннее. */
-  .intro h1 {max-width:calc(100% - 320px)}
+  .intro h1 {max-width:calc(100% - 370px)}
   .intro p {max-width:80%;margin:.65em 0 .85em}
   .tools {top:calc(var(--pad) + 12px);right:calc(var(--pad) + 12px)}
   .stats {left:50%;transform:translateX(-50%);right:auto;white-space:nowrap}
@@ -216,12 +218,11 @@ th:first-child,td:first-child {text-align:left}
 }
 @media(orientation:portrait) and (max-width:480px) {
   .tools {gap:3px}
-  .intro h1 {font-size:min(6vw,27px);max-width:calc(100% - 48px)}
-  .intro h1 {font-size:min(5.3vw,25px);min-height:36px}
+  .intro h1 {font-size:min(4.65vw,22px);max-width:calc(100% - 92px);min-height:36px}
   .intro {padding:8px 14px 12px}
   .intro-actions {margin-top:5px}
   .tools:has(#archive:not([hidden])) {top:calc(var(--pad) + 3px);right:calc(var(--pad) + 6px)}
-  #archive {width:44px;height:44px;min-height:44px;box-shadow:none;background:#d6e4ec}
+  .tools:has(#archive:not([hidden])) :is(#speed,#archive) {width:44px;height:44px;min-height:44px;box-shadow:none;background:#d6e4ec}
   #intro-footer #version {font-size:clamp(10px,2.85vw,12px);margin:0}
   #intro-footer #auto {font-size:clamp(10px,3vw,12px)}
 }
@@ -237,7 +238,6 @@ th:first-child,td:first-child {text-align:left}
   #chosen {font-size:12px}
 }
 @media(orientation:portrait) and (max-height:620px){
-  .intro h1 {font-size:5vw}
   .intro {padding-block:5px 8px}
   #choose span {display:none}
   #choose {align-items:center}
@@ -408,13 +408,14 @@ summary {font-weight:750;cursor:pointer;padding:12px 0}
 #choose span {font-size:12px;font-weight:600}
 #chosen {line-height:1.15;font-size:clamp(13px,1.1vw,17px)}
 #modal:has(#scenarios:not([hidden])) {width:min(700px,96vw)}
-#choices {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:10px;margin-top:12px}
-#choices button {display:flex;flex-direction:column;align-items:start;gap:6px;margin:0;padding:14px;
+#scenarios {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:10px;margin-top:12px}
+#choices {display:contents}
+#scenarios button {display:flex;flex-direction:column;align-items:start;gap:6px;margin:0;padding:14px;
   background:white;text-align:left;border:2px solid transparent;line-height:1.3}
-#choices strong {color:#004980;font-size:17px}
+#scenarios strong {color:#004980;font-size:17px}
 #choices small {color:#465f62;font-size:13px}
-#choices span {font-weight:450;font-size:14px}
-#choices [aria-pressed=true],#settings[aria-pressed=true] {border:2px solid #347758;background:#e3f3e7}
+#scenarios span {font-weight:450;font-size:14px}
+#scenarios [aria-pressed=true] {border:2px solid #347758;background:#e3f3e7}
 .source {color:#004980;font-weight:650;display:inline-block;padding-block:10px}
 .direction {grid-template-rows:auto auto auto}
 .direction span {grid-row:span 3}
@@ -443,6 +444,6 @@ summary {font-weight:750;cursor:pointer;padding:12px 0}
   #choose {margin-top:5px}
   #chosen {font-size:12px}
 }
-#choices #endless {grid-column:1/-1;background:#d6e4ec;color:#004980;align-items:center}
-#choices #endless[aria-pressed=true] {background:#e3f3e7}
+#settings,#endless {grid-column:1/-1}
+#scenarios :is(#settings,#endless) {background:white}
 @media(max-width:480px){.direction em {white-space:normal}}
