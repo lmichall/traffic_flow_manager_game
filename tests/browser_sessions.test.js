@@ -123,6 +123,24 @@ test("Пауза, сохранение, помощь автомата и час 
     }
     return directions.every(button=>getComputedStyle(button,"::after").content.includes("Нажми для пробы"));
   }));
+  // Останавливаем переход на середине, чтобы проверить прозрачность
+  // без привязки к скорости компьютера и частоте кадров.
+  assert.ok(await p.evaluate(()=>{
+    home();
+    const controls=$("controls");
+    controls.getBoundingClientRect();
+    for(const ms of [3000,12500]) {
+      previewControls(previewStart+ms);
+      const transition=controls.getAnimations().find(a=>a.transitionProperty==="opacity");
+      if(!transition || transition.effect.getTiming().duration!==500) return false;
+      transition.pause();
+      transition.currentTime=250;
+      if(Math.abs(Number(getComputedStyle(controls).opacity)-0.5)>0.01) return false;
+      transition.finish();
+      if(Number(getComputedStyle(controls).opacity)!==(ms===3000 ? 1 : 0)) return false;
+    }
+    return true;
+  }),"Кнопки и подсказки плавно появляются и исчезают за полсекунды");
   // Нажатие перед самым исчезновением. Ждём фактической смены сигнала,
   // затем две секунды видим результат и только потом отсчитываем перерыв.
   assert.ok(await p.evaluate(()=>{
@@ -135,7 +153,7 @@ test("Пауза, сохранение, помощь автомата и час 
       now+=250;
       previewControls(now);
       refresh();
-      if($("controls").hidden) return false;
+      if($("controls").hidden || $("controls").classList.contains("fading")) return false;
     }
     if(state.phase!=="green" || $("horizontal").dataset.state!=="open") return false;
     return [[1999,true],[2000,false],[11999,false],[12000,true]].every(([ms,visible])=>{

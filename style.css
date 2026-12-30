@@ -443,9 +443,12 @@ summary {font-weight:750;cursor:pointer;padding:12px 0}
 .source {color:#004980;font-weight:650;display:inline-block;padding-block:10px}
 .direction {grid-template-rows:auto auto auto}
 .direction span {grid-row:span 3}
-@keyframes preview-appear {from {opacity:0} to {opacity:1}}
 @media (prefers-reduced-motion:no-preference) {
-  .preview .direction {animation:preview-appear .45s ease-out}
+  .preview {transition:opacity var(--preview-fade) ease-in-out}
+  .preview.fading {opacity:0}
+  @starting-style {
+    .preview {opacity:0}
+  }
 }
 .preview .direction::after {
   content:"Нажми для пробы ↓";position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);

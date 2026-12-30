@@ -12,7 +12,9 @@ const eventSeconds=5;
 // first — ожидание до первого показа, visible — обычный показ, gap — перерыв.
 // afterGreen — сколько минимум показывать результат после нажатия и смены сигнала.
 // Все значения положительные. Без нажатий показы начинаются на 3-й, 23-й, 43-й секунде.
-const previewTiming={first:3,visible:10,gap:10,afterGreen:2};
+// fade — длительность каждого перехода в секундах. Появление и исчезновение
+// входят во время показа. Например, при 0.5 из 10 секунд кнопки полностью видны 9.
+const previewTiming={first:3,visible:10,gap:10,afterGreen:2,fade:0.5};
 const speeds = [1, 2, 5]; // Доступные множители игрового времени.
 // Интервал сохранения в игровых секундах, целое число больше нуля.
 // 10 чаще обновляет историю, 60 уменьшает число записей в хранилище.
@@ -204,8 +206,11 @@ function previewControls(now) {
     previewEnd+=period*(1+Math.floor((now-next)/period));
   }
   const show=previewTarget!==null || (now>=previewStart+first*1000 && now<previewEnd);
-  if($("controls").hidden===show) {
-    $("controls").hidden=!show;
+  const controls=$("controls");
+  // Кнопки остаются активными до конца затухания. Новый запрос отменяет его.
+  controls.classList.toggle("fading",show && previewTarget===null && now>=previewEnd-previewTiming.fade*1000);
+  if(controls.hidden===show) {
+    controls.hidden=!show;
     if(show) {refresh();fitPreview();}
   }
 }
@@ -252,7 +257,8 @@ function layout() {
   const demo = mode === "demo";
   previewTarget=null;
   previewEnd=previewStart+(previewTiming.first+previewTiming.visible)*1000;
-  $("controls").classList.remove("paired");
+  $("controls").classList.remove("paired","fading");
+  $("controls").style.setProperty("--preview-fade",previewTiming.fade+"s");
   $("controls").classList.toggle("preview",demo);
   for(const button of directions) button.hidden=false;
   put($("challenge"),plan.question);
@@ -765,6 +771,7 @@ directions.forEach((button,axis)=>button.onclick = ()=>{
     select(state,axis);
     // Нажатие на зелёную кнопку открывает противоположное направление.
     previewTarget=state.request;
+    $("controls").classList.remove("fading");
   } else if (mode === "play") {
     setPilot(false);
     commands.push([state.ticks,axis]);
