@@ -58,6 +58,8 @@ const Records = (() => {
     const rising=(x,i,values)=>!i || x>=values[i-1];
     return t && row(t.waiting,count) && t.waiting.at(-1)===m.waiting &&
       row(t.loss,number) && t.loss.every(rising) && t.loss.at(-1)===Math.round(side.delay/6)/10 &&
+      (t.peopleLoss===undefined || (row(t.peopleLoss,number) && t.peopleLoss.every(rising) &&
+        t.peopleLoss.at(-1)===Math.round((side.delay+m.vehicleDelay+side.walkDelay)/6)/10)) &&
       row(t.passed,count) && t.passed.every(rising) && t.passed.at(-1)===side.passengers &&
       Array.isArray(t.approaches) && t.approaches.length===4 && t.approaches.every(v=>row(v,count)) &&
       m.queue.every((n,i)=>n===t.approaches.reduce((sum,v)=>sum+v[i],0)) &&
@@ -131,6 +133,7 @@ const Records = (() => {
       return data.map(rows=>rows.map(r=>[r.color[0],r.start,r.duration]));
     }
     if(name==="trends" && data) return {...data,waiting:pack(data.waiting),loss:pack(data.loss,10),
+      peopleLoss:data.peopleLoss && pack(data.peopleLoss,10),
       passed:pack(data.passed),approaches:data.approaches.map(row=>pack(row))};
     return data;
   }
@@ -142,6 +145,7 @@ const Records = (() => {
       return data.map(rows=>rows.map(([code,start,duration])=>({color:colors[code],start,duration})));
     }
     if(name==="trends" && data) return {...data,waiting:unpack(data.waiting),loss:unpack(data.loss,10),
+      peopleLoss:data.peopleLoss && unpack(data.peopleLoss,10),
       passed:unpack(data.passed),approaches:data.approaches.map(row=>unpack(row))};
     return data;
   }
@@ -180,6 +184,8 @@ const Records = (() => {
       ((r.gameVersion===undefined && r.detectorVersion===undefined) ||
         [r.gameVersion,r.detectorVersion].every(v=>typeof v==="string" && /^\d{1,5}\.\d{1,5}(?:\.\d{1,5})?$/.test(v))) &&
       number(r.duration) && validSession(r) && Array.isArray(r.rates) && r.rates.length===4 &&
+      (r.busShares===undefined || (Array.isArray(r.busShares) && r.busShares.length===4 &&
+        r.busShares.every(v=>number(v) && v<=1))) &&
       r.rates.every(number) && (r.turns===undefined || (Array.isArray(r.turns) && r.turns.length===4 &&
         r.turns.every(pair=>Array.isArray(pair) && pair.length===2 && pair.every(number) && pair[0]+pair[1]<=100))) &&
       validSide(r.player,r.duration) && validSide(r.auto,r.duration))) {

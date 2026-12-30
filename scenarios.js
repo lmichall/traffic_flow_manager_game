@@ -110,7 +110,8 @@ const Scenarios=(()=>{
       } else if(rate && lane.rate) lane.next*=lane.rate/rate;
       lane.rate=rate;
       const active=flow.approaches?.includes(i);
-      lane.busShare=active ? flow.bus : undefined;
+      // По окончании автобусной волны возвращаем исходную долю этого въезда.
+      lane.busShare=active && flow.bus!==undefined ? flow.bus : lane.baseBusShare;
       const [right,left]=turns[i];
       lane.left=(active ? flow.left ?? left : left)/100;
       lane.right=Math.min(right/100,1-lane.left);

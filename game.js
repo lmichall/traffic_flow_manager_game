@@ -8,6 +8,11 @@ const {config, tick, stats, create, startFrom, select} = Traffic;
 const gameVersion=new URL(document.currentScript.src).searchParams.get("v");
 // Время показа сообщения и стрелок на карте в реальных секундах.
 const eventSeconds=5;
+// Подсказки на заставке в реальных секундах, независимо от скорости игры.
+// first — до первого показа, visible — длительность, gap — пауза.
+// Пауза перед первым показом однократная. Затем восемь секунд показываем
+// кнопки и девять секунд скрываем. Показы начинаются на 3-й, 20-й, 37-й секунде.
+const previewTiming={first:3,visible:8,gap:9};
 const speeds = [1, 2, 5]; // Доступные множители игрового времени.
 // Интервал сохранения в игровых секундах, целое число больше нуля.
 // 10 чаще обновляет историю, 60 уменьшает число записей в хранилище.
@@ -27,7 +32,9 @@ window.addEventListener("error", event=>{
 const defaultRound=$("duration").querySelector("option[selected]");
 let rates = config.rates.slice(), turns = Traffic.defaultTurns(), duration = Number(defaultRound.value);
 $("duration").value=defaultRound.value;
-let state = create(rates), original, cyclic, adaptive;
+const defaultBuses=()=>sides.map(()=>config.busShare);
+let busShares=defaultBuses();
+let state = create(rates,turns,busShares), original, cyclic, adaptive;
 // Обычный день и свои настройки продолжают заставку. Испытания начинают
 // с фиксированной расстановки, чтобы время выбора не влияло на результат.
 let plan=Scenarios.list[0], scenarioSeed=0, flowSecond=-1, eventUntil=0;
@@ -109,6 +116,7 @@ function choosePlan(item,seconds=item.seconds) {
   duration=seconds;
   rates=item.frames ? item.frames[0].slice(1) : config.rates.slice();
   turns=Traffic.defaultTurns();
+  busShares=defaultBuses();
   home();
 }
 
@@ -158,18 +166,51 @@ function timeText(seconds) {
   return parts.map(v=>String(v).padStart(2,"0")).join(":");
 }
 
+// Для пробы используем настоящие кнопки и сигналы. На низком экране
+// оставляем доступными стартовую карточку и счётчики.
+function fitPreview() {
+  if(mode!=="demo" || $("controls").hidden) return;
+  const intro=$("intro").getBoundingClientRect();
+  const stats=document.querySelector(".stats").getBoundingClientRect();
+  const controls=$("controls");
+  controls.classList.remove("paired");
+  const [horizontal,vertical]=directions;
+  for(const button of directions) button.hidden=false;
+  const overlaps=(r,b)=>r.left<b.right && r.right>b.left && r.top<b.bottom && r.bottom>b.top;
+  // Если над дорогой мало места, показываем обе кнопки под перекрёстком.
+  if(overlaps(vertical.getBoundingClientRect(),intro)) {
+    controls.style.setProperty("--preview-top",horizontal.getBoundingClientRect().top+"px");
+    controls.classList.add("paired");
+  }
+  for(const button of directions) {
+    const rect=button.getBoundingClientRect();
+    button.hidden=overlaps(rect,intro) || overlaps(rect,stats);
+  }
+}
+function previewControls(now) {
+  const {first,visible,gap}=previewTiming;
+  const age=(now-previewStart)/1000-first;
+  const show=age>=0 && age%(visible+gap)<visible;
+  if($("controls").hidden===show) {
+    $("controls").hidden=!show;
+    if(show) {refresh();fitPreview();}
+  }
+}
 function refresh() {
   const {queued, waiting, counts} = stats(state);
   put($("queue"), queued);
   put($("waiting"), waiting);
   put($("passed"), state.score.passengers);
-  if (mode === "demo") return;
-  put($("delay"), Math.round(state.score.delay / 60));
-  const played=Math.floor(state.ticks*config.step);
-  put($("clock-label"),duration ? "Осталось" : "Прошло");
-  put($("time"),timeText(duration ? Math.max(0,duration-played) : played));
-  put($("opponent"), "Циклы · "+cyclic.score.passengers+" пасс.");
-  put($("detector-count"), "Детекторы · "+adaptive.score.passengers+" пасс.");
+  put($("passed-cars"), state.score.cars);
+  if (mode === "demo" && $("controls").hidden) return;
+  if (mode !== "demo") {
+    put($("delay"), Math.round(state.score.delay / 60));
+    const played=Math.floor(state.ticks*config.step);
+    put($("clock-label"),duration ? "Осталось" : "Прошло");
+    put($("time"),timeText(duration ? Math.max(0,duration-played) : played));
+    put($("opponent"), "Циклы · "+cyclic.score.passengers+" пасс.");
+    put($("detector-count"), "Детекторы · "+adaptive.score.passengers+" пасс.");
+  }
   const green = state.phase === "green";
   directions.forEach((button,axis)=>{
     const open = state.axis === axis && green;
@@ -177,11 +218,16 @@ function refresh() {
     const tag = open ? "open" : next ? "next" : "closed";
     if (button.dataset.state !== tag) button.dataset.state = tag;
     const action=next ? "Далее" : !green || state.request!==null ? "Смена сигнала" :
-      pilot ? "Взять управление" : open ? "Нажми, чтобы закрыть" : "Нажми, чтобы открыть";
+      mode!=="demo" && pilot ? "Взять управление" : open ? "Нажми, чтобы закрыть" : "Нажми, чтобы открыть";
     put(button.querySelector("em"),action);
     put(button.querySelector("small"),"Очередь "+(counts[axis]+counts[axis+2])+" ТС");
   });
   const min = Math.max(0, Math.ceil(config.green - state.age));
+  if(mode==="demo") {
+    if(green && min && state.request!==null)
+      put(directions[state.request].querySelector("em"),"Смена через "+min+" с");
+    return;
+  }
   put($("hint"), !green ? (state.phase === "yellow" ? "Жёлтый сигнал" : "Освобождаем перекрёсток")
     : state.request !== null ? (min ? "Смена через " + min + " с" : "Завершаем проезд")
     : pilot ? "Автоуправление по детекторам"
@@ -191,14 +237,16 @@ function refresh() {
 
 function layout() {
   const demo = mode === "demo";
+  $("controls").classList.remove("paired");
+  $("controls").classList.toggle("preview",demo);
+  for(const button of directions) button.hidden=false;
   put($("challenge"),plan.question);
   put($("chosen"),plan.title+" · "+(duration ? duration/60+" мин" : "∞"));
   $("event").hidden=$("sources").hidden=true;
-  for (const id of ["auto","intro","archive"]) $(id).hidden = !demo;
+  for (const id of ["intro","archive"]) $(id).hidden = !demo;
   for (const id of ["controls","clock","pause","pilot","loss","hint"]) $(id).hidden = demo;
   reflectMode();
   $("time-cup").toggleAttribute("hidden",demo || !ranked);
-  $("auto").lastChild.textContent=competition ? " Заставка" : " Автоуправление";
   $("pilot").disabled=ranked && !demo;
   $("pilot").hidden=demo || ranked;
   $("instructions").textContent=ranked ?
@@ -217,8 +265,9 @@ function layout() {
 // и без настроек внешнего вида. Короткий код для таблиц вычисляет блокнот.
 function taskKey(detectorProfile) {
   const {title,rememberPlayerByDefault,competitionModeByDefault,defaultDetectorLevel,
-    detectorLevels,easyEarlySwitch,mediumRatio,busPriority,busyGreen,...model}=config;
+    detectorLevels,easyEarlySwitch,mediumRatio,busPriority,busyGreen,busShare,customBusShares,...model}=config;
   model.detectorProfile=detectorProfile;
+  model.busShares=busShares;
   return JSON.stringify([gameVersion,Traffic.detectorVersion,plan.id,plan.version,
     duration,rates,turns,warmup,scenarioSeed,model]);
 }
@@ -230,7 +279,7 @@ function start(replay,seed,competitive=competition,level=detectorLevel) {
     const demoSimulationSeconds=mode==="demo" && seed===undefined ? state.ticks*config.step : 0;
     const demoRealSeconds=seed===undefined ? (performance.now()-previewStart)/1000 : 0;
     if(ranked || plan.frames || warmup) {
-      state=create(plan.initialRates || rates,turns);
+      state=create(plan.initialRates || rates,turns,busShares);
       // События сценария и игровой таймер запускаются только после подготовки.
       for(let i=0;i<Math.round(warmup/config.step);i++) tick(state,"normal");
       if(plan.initialRates) Scenarios.apply(state,{rates},turns,config);
@@ -264,14 +313,14 @@ function start(replay,seed,competitive=competition,level=detectorLevel) {
 function home() {
   previewStart=performance.now();
   if(competition && !duration) duration=plan.seconds || Number(defaultRound.value);
-  state = create(rates,turns);
+  state = create(rates,turns,busShares);
   mode = "demo";
   modal.close();
   layout();
 }
 
 function show(kind) {
-  put($("heading"), {scenarios:"Выберите сценарий",about:config.title,options:"Настроить свой сценарий",results:"Итоги партии",pause:"Пауза",library:"История партий"}[kind]);
+  put($("heading"), {scenarios:"Выберите сценарий",about:"Как играть",options:"Настроить свой сценарий",results:"Итоги партии",pause:"Пауза",library:"История партий"}[kind]);
   for (const id of ["options","library","about","scenarios"]) $(id).hidden=kind!==id;
   $("instructions").hidden = $("pause-actions").hidden = kind!=="pause";
   $("results").hidden = kind!=="pause" && kind!=="results";
@@ -279,9 +328,8 @@ function show(kind) {
   const report=kind==="results", archived=report && mode==="demo";
   $("finish-actions").hidden=!report;
   $("replay").hidden=$("replay-info").hidden=!archived;
-  $("round-status").hidden=true;
   $("record-form").hidden=true;
-  $("close").className=report || ["options","scenarios","library"].includes(kind) ? "secondary" : "minor";
+  $("close").className=report || ["options","scenarios","library","about"].includes(kind) ? "secondary" : "minor";
   if(report) $("finish-actions").append($("again"),$("close"));
   else $(kind==="options" ? "option-actions" : "footer-actions").append($("close"));
   if(kind==="pause") $("pause-actions").append($("again"));
@@ -307,7 +355,7 @@ function saveResult() {
     pauseCount,pauseSeconds,maxSpeed,commands,sourceId:profile.sourceId,playerName:profile.playerName,
     gameVersion,detectorVersion:Traffic.detectorVersion,demoTicks,duration:state.ticks*config.step,planned:duration,
     scenario:{id:plan.id,title:plan.title,version:plan.version,seed:scenarioSeed,warmupSeconds:warmup,source:plan===custom ? "custom" : "builtin"},
-    assisted:autoTicks*config.step,rates,turns,player:Traffic.report(state),auto:Traffic.report(cyclic),detectors:Traffic.report(adaptive)});
+    assisted:autoTicks*config.step,rates,turns,busShares,player:Traffic.report(state),auto:Traffic.report(cyclic),detectors:Traffic.report(adaptive)});
   if(state.ticks) Records.merge([result]);
   return result;
 }
@@ -430,9 +478,10 @@ function prepareReplay(result) {
     plan=match;
     warmup=saved?.warmupSeconds ?? plan.warmupSeconds ?? 0;
     rates=result.rates.slice();
+    busShares=result.busShares?.slice() ?? defaultBuses();
     turns=result.turns ? structuredClone(result.turns) : Traffic.defaultTurns();
     duration=supported ? seconds : +defaultRound.value;
-    state=create(rates,turns);
+    state=create(rates,turns,busShares);
     start(false,saved?.seed,result.gameMode==="competition",result.detectorProfile?.id ?? "hard");
   };
 }
@@ -460,6 +509,8 @@ function displayResult(result,kind="results") {
   const episode=result.scenario;
   put($("summary"),(episode ? episode.title+" · v"+episode.version+" · " : "")+new Date(result.id).toLocaleString("ru-RU")+help+
     ". Начальный поток слева, сверху, справа и снизу — "+result.rates.join(", ")+" ТС/ч. "+
+    (episode?.warmupSeconds ? "Подготовка — "+episode.warmupSeconds+" с. " : "")+
+    (result.busShares ? "Доли автобусов в том же порядке — "+result.busShares.map(busPercent).join(", ")+". " : "")+
     (result.detectorProfile ? rangeText(result.detectorProfile)+" " : "")+
     (result.gameVersion ? "Игра v"+result.gameVersion+" · Детекторы "+result.detectorVersion : "Версия не записана."));
 
@@ -491,18 +542,6 @@ function displayResult(result,kind="results") {
   }
   show(kind);
   if(mode==="demo") prepareReplay(result);
-  $("round-status").hidden=false;
-  const contest=result.gameMode==="competition";
-  let status=contest ? (result.completed ? "Соревнование · полный раунд" : "Соревнование · пока вне зачёта") :
-    result.gameMode==="normal" ? "Обычная игра" : "Архивная партия";
-  if(episode?.warmupSeconds) status+=" · подготовка "+episode.warmupSeconds+" с";
-  if(contest && result.player.metrics) {
-    const total=s=>(s.delay+s.metrics.vehicleDelay+s.walkDelay)/60;
-    const value=s=>total(s).toLocaleString("ru-RU",{maximumFractionDigits:1});
-    status+=". Потери людей, чел·мин. Вы — "+value(result.player);
-    if(result.detectors?.metrics) status+=", детекторы — "+value(result.detectors);
-  }
-  put($("round-status"),status);
   const entry=Records.list.find(r=>r.id===result.id && r.sourceId===result.sourceId);
   const form=$("record-form"), archived=mode==="demo";
   form.hidden=!entry;
@@ -527,7 +566,10 @@ function displayResult(result,kind="results") {
   form.onchange=saveNames;
   form.onsubmit=event=>{event.preventDefault();saveNames();};
   const title=kind==="pause" ? "Пауза" : result.planned>result.duration ? "Досрочно" : "Итоги партии";
-  put($("heading"),title+" · "+playedText(result));
+  const type=result.gameMode==="competition" ?
+    (result.completed || kind==="pause" ? "Соревнование" : "Соревнование вне зачёта") :
+    result.gameMode==="normal" ? "Обычная игра" : "Архив";
+  put($("heading"),title+" · "+playedText(result)+" · "+type);
 }
 
 function library() {
@@ -579,7 +621,11 @@ $("file").onchange=async event=>{
     notice("Не удалось загрузить историю. Выберите сохранённый JSON-файл игры. "+e.message);
   }
 };
-// Для каждого въезда храним временные значения в форме до нажатия «Применить».
+// В форме доли заданы в процентах, в модели и истории — от 0 до 1.
+function busPercent(share) {
+  return (share*100).toLocaleString("ru-RU",{maximumFractionDigits:1})+"%";
+}
+// До сохранения все изменения остаются в форме.
 const inputs = sides.map((side,i)=>{
   const panel=document.createElement("section");
   const detail=document.createElement("details");
@@ -592,12 +638,15 @@ const inputs = sides.map((side,i)=>{
     slider.max=max;
     slider.min=0;
     slider.step=max===100?1:10;
-    slider.setAttribute("aria-label",parent===panel ? side+" · ТС в час" : side+" · "+name);
+    slider.setAttribute("aria-label",max===1500 ? side+" · ТС в час" : side+" · "+name);
     label.append(name,slider,output);
     parent.append(label);
     return slider;
   }
   const rate=range(panel,side,1500);
+  const bus=range(panel,"Автобусы",100);
+  bus.step=0.1;
+  bus.parentElement.className="bus-share";
   const right=range(detail,"Направо",100),left=range(detail,"Налево",100);
   const bars=document.createElement("div");
   bars.className="shares";
@@ -607,7 +656,9 @@ const inputs = sides.map((side,i)=>{
     const {adjacent,straight}=Traffic.distribute(+active.value,+other.value);
     other.value=adjacent;
     for (const el of [rate,right,left]) el.nextElementSibling.value=el.value+(el===rate ? "" : "%");
-    const hourly=Traffic.volumes(+rate.value,[+right.value,+left.value]);
+    const share=+bus.value/100;
+    bus.nextElementSibling.value=busPercent(share);
+    const hourly=Traffic.volumes(+rate.value,[+right.value,+left.value],share);
     title.replaceChildren();
     for (const [label,percent,volume] of [["Прямо",straight,hourly.straight],
       ["Направо",right.value,hourly.right],["Налево",left.value,hourly.left]]) {
@@ -616,26 +667,26 @@ const inputs = sides.map((side,i)=>{
       title.append(item);
     }
     const buses=document.createElement("small");
-    buses.textContent="Легковых в час · дополнительно ОТ прямо ≈"+hourly.buses+" ТС/ч";
+    buses.textContent="Автобусы ≈"+hourly.buses+" ТС/ч · Легковые ≈"+(+rate.value-hourly.buses)+" ТС/ч";
     title.append(buses);
     [straight,right.value,left.value].forEach((v,j)=>bars.children[j].style.width=v+"%");
   }
-  rate.oninput=()=>update();
+  rate.oninput=bus.oninput=()=>update();
   right.oninput=()=>update(right);
   left.oninput=()=>update(left);
   detail.open=i===0;
   panel.append(bars,detail);
   $("rates").append(panel);
-  return {rate,right,left,update};
+  return {rate,bus,right,left,update};
 });
-function fill(values, percentages, seconds) {
-  inputs.forEach(({rate,right,left,update},i)=>{
+function fill(values, percentages, seconds, shares) {
+  inputs.forEach(({rate,bus,right,left,update},i)=>{
+    bus.value=shares[i]*100;
     rate.value=values[i];
     [right.value,left.value]=percentages[i];
     update();
   });
   $("duration").value=seconds;
-  $("warmup").value=plan===custom ? warmup : 0;
 }
 // Карточка возвращает на живую заставку. Время задания идёт с «Попробовать».
 $("choose").onclick=()=>{
@@ -670,14 +721,17 @@ $("choose").onclick=()=>{
   reflectMode();
   show("scenarios");
 };
-$("settings").onclick = ()=>{fill(rates,turns,duration);show("options");};
+$("settings").onclick = ()=>{
+  fill(rates,turns,duration,plan===custom ? busShares : config.customBusShares);
+  show("options");
+};
 $("defaults").onclick = ()=>{
-  fill(config.rates,Traffic.defaultTurns(),defaultRound.value);
-  $("warmup").value=0;
+  fill(config.rates,Traffic.defaultTurns(),defaultRound.value,config.customBusShares);
 };
 $("apply").onclick = ()=>{
-  if(!$("warmup").reportValidity()) return;
-  warmup=$("warmup").valueAsNumber;
+  // Подготовка сохраняется у готовых сценариев и в повторах старых партий.
+  warmup=0;
+  busShares=inputs.map(el=>+el.bus.value/100);
   plan=custom;
   rates=inputs.map(el=>Number(el.rate.value));
   turns=inputs.map(el=>[+el.right.value,+el.left.value]);
@@ -692,7 +746,9 @@ function setPilot(active) {
 }
 $("pilot").onclick=()=>{setPilot(!pilot);refresh();};
 directions.forEach((button,axis)=>button.onclick = ()=>{
-  if (mode === "play") {
+  if(mode==="demo" && !$("controls").hidden && !modal.open) {
+    select(state,axis);
+  } else if (mode === "play") {
     setPilot(false);
     commands.push([state.ticks,axis]);
     select(state,axis);
@@ -764,13 +820,9 @@ document.addEventListener("visibilitychange",()=>{
 });
 window.addEventListener("pagehide",()=>{if(mode==="play" && !modal.open) saveResult();});
 function resize() {
-  // При повороте телефона сохраняем ту же подпись автоуправления.
-  // В узкой карточке помещаем её рядом с номером версии.
-  const target=matchMedia("(orientation:portrait) and (max-width:820px)").matches
-    ? $("intro-footer") : $("archive").parentElement;
-  if($("auto").parentElement!==target) target.prepend($("auto"));
   city.resize();
   city.draw(state);
+  fitPreview();
 }
 window.addEventListener("resize",resize);
 resize();
@@ -798,6 +850,7 @@ function frame(now) {
       }
       if(mode==="play" && state.ticks%Math.round(saveInterval/config.step)===0) saveResult();
     }
+    if(mode==="demo") previewControls(now);
     if (changed) refresh();
     city.draw(state, mode === "done" ? 1 : elapsed / config.step);
   }

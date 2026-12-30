@@ -78,6 +78,24 @@ class TestRating(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Уровень"):
             rr.validate(games[0])
 
+    def test_bus_shares(self):
+        """Разные доли ОТ не объединяются даже при общем зачёте сложности."""
+        rows = [attempt(1, "a", 30), attempt(2, "a", 30)]
+        for row, share in zip(rows, [0, 1]):
+            row["busShares"] = [share, .052, .1, .2]
+            key = json.loads(row["competitionKey"])
+            key[-1]["busShares"] = row["busShares"]
+            row["competitionKey"] = json.dumps(key)
+            rr.validate(row)
+            row["_file"] = "games.json"
+        users = rr.players(rows, self.root / "missing.xlsx")
+        data, _, _ = rr.summarize(rows, users, split_by_level=False)
+        self.assertEqual(data[rr.TASK].nunique(), 2)
+        self.assertEqual(json.loads(data.iloc[0]["Автобусы, %"]), [0, 5.2, 10, 20])
+        for invalid in [[0, 0, 0], [1, 0, 0, 2], [0, 0, 0, 0]]:
+            with self.assertRaisesRegex(ValueError, "автобусов"):
+                rr.validate(dict(rows[0], busShares=invalid))
+
     def test_histories(self):
         """Сохраняем финиш вместо паузы и исключаем прерванные и старые игры."""
         data = [attempt(1,"a",90,completed=False), attempt(1,"a",42), attempt(2,"a",72),

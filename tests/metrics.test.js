@@ -125,7 +125,8 @@ test("Измерения графика совпадают со счётчика
   const s=T.startFrom(base);
   for(const time of [0,1,1.25,4,10.5,26]){
     run(s,time-s.ticks*step);
-    const {queue,trends}=T.report(s).metrics;
+    const {queue,trends,vehicleDelay}=T.report(s).metrics;
+    assert.equal(trends.peopleLoss.at(-1),Math.round((s.score.delay+vehicleDelay+s.score.walkDelay)/6)/10);
     const {waiting,counts}=T.stats(s);
     assert.deepEqual(trends.initialAge,[3,3]);
     assert.deepEqual(trends.lastLights,s.lights.map(l=>l.color));

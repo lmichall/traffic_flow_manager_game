@@ -81,15 +81,15 @@ const Results=(()=>{
       const crossings=s=>total(s,"people")+total(s,"rovers");
       const delta=crossings(user)-crossings(other), n=Math.abs(delta);
       const unit={one:"переход",few:"перехода",many:"переходов"}[plural.select(n)];
-      line(delta ? "Пешеходы сделали на "+format(n)+" "+unit+(delta>0 ? " больше" : " меньше")
-        : "Пешеходы сделали столько же переходов",delta);
+      line(delta ? "Ваши пешеходы сделали на "+format(n)+" "+unit+(delta>0 ? " больше" : " меньше")
+        : "Ваши пешеходы сделали столько же переходов",delta);
     }
     if(pair.every(s=>Number.isFinite(s.walkDelay) && Number.isFinite(s.roverDelay))) {
       // Сравниваем с точностью до десятых минуты, как в отчёте.
       const minutes=s=>round((s.walkDelay+s.roverDelay)/60);
       const delta=round(minutes(user)-minutes(other));
-      line(delta ? "Общее ожидание перехода на "+format(Math.abs(delta))+" мин "+(delta>0 ? "дольше" : "короче")
-        : "Общее ожидание перехода одинаковое",-delta);
+      line(delta ? "У вас общее ожидание перехода на "+format(Math.abs(delta))+" мин "+(delta>0 ? "дольше" : "короче")
+        : "У вас и у автомата общее ожидание перехода одинаковое",-delta);
     }
   }
 
@@ -167,6 +167,10 @@ const Results=(()=>{
     if(columns.every(s=>s.walkDelay!==undefined)) {
       metric("Ожидание пешеходов, чел·мин",s=>s.walkDelay/60);
       metric("Пассажиры и пешеходы, чел·мин",s=>(s.delay+s.walkDelay)/60);
+      if(extended) {
+        metric("Водители, чел·мин",s=>s.metrics.vehicleDelay/60);
+        metric("Потери людей, чел·мин",s=>(s.delay+s.metrics.vehicleDelay+s.walkDelay)/60);
+      }
       metric("Ожидание роверов, мин",s=>s.roverDelay/60);
     }
   }
@@ -255,6 +259,9 @@ const Results=(()=>{
     const metric=$("plot-metric");
     metric.value="queue";
     metric.disabled=!columns.every(s=>s.metrics.trends);
+    // В старых историях есть итог, но восстановить динамику по нему нельзя.
+    const peopleOption=metric.querySelector('[value="peopleLoss"]');
+    peopleOption.hidden=peopleOption.disabled=!columns.every(s=>s.metrics.trends?.peopleLoss);
     const zoom=$("plot-zoom");
     // Увеличиваем сразу график и все полосы. Ползунок охватывает всю партию.
     const windowSize=Math.max(1,Math.floor(120/interval));
@@ -341,13 +348,13 @@ const Results=(()=>{
     // При смене показателя сохраняем время, выбранные сигналы и скрытые линии.
     function draw() {
       const key=metric.value;
-      unit=key==="loss" ? "пасс·мин" : ["waiting","passed"].includes(key) ? "пасс." : "ТС";
+      unit=key==="peopleLoss" ? "чел·мин" : key==="loss" ? "пасс·мин" : ["waiting","passed"].includes(key) ? "пасс." : "ТС";
       graph.setAttribute("aria-label",metric.selectedOptions[0].textContent);
       values=columns.map(({metrics:m})=>key==="queue" ? m.queue :
         m.trends[key] ?? m.trends.approaches[Number(key)]);
       const peak=key==="queue" ? Math.max(...columns.map(s=>s.maxQueue)) :
         Math.max(...values.map(row=>Math.max(...row)));
-      const step=key==="loss" && peak<4 ? .4 : 4;
+      const step=(key==="loss" || key==="peopleLoss") && peak<4 ? .4 : 4;
       top=step*Math.max(1,Math.ceil(peak/step));
       labels("y-ticks",ticks.map(i=>format(top*(4-i)/4)));
       lines.forEach((line,j)=>line.setAttribute("points",values[j].slice(first,last+1).map((n,i)=>x(first+i)+","+y(n)).join(" ")));

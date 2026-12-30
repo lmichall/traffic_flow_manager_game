@@ -37,7 +37,18 @@ h1 {display:flex;width:max-content;align-items:center;gap:.32em;font-size:2.06em
 .intro .primary {font-size:1.1em}
 .intro-actions {display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:6px;align-items:center}
 #info {display:grid;place-items:center;min-height:44px;color:#004980}
-#info svg {fill:none}
+#info svg {fill:none;width:28px}
+#modal:has(#about:not([hidden])) {width:min(540px,95vw)}
+.guide {border-bottom:1px solid #c4cfcc;line-height:1.42}
+.guide h3 {margin:16px 0 5px;color:#164871;font-size:17px}
+.guide p {margin:8px 0 12px;font-size:15px}
+.guide mark {background:var(--yellow);padding:1px 5px;border-radius:4px;font-weight:650}
+.guide-signals {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px}
+.guide-signals div {padding:10px 12px;border-radius:12px;font-size:13px}
+.guide-signals b {display:block;font-size:15px}
+@media(max-width:440px){.guide-signals b {font-size:13px}.guide-signals div {font-size:11px;padding:10px 6px}}
+.example-open {background:#4D735E;color:white}
+.example-closed {background:#F38076}
 #about {user-select:text;overflow-wrap:anywhere}
 #about a {color:#004980}
 #terms div {white-space:pre-line;font-size:15px;line-height:1.5}
@@ -47,7 +58,6 @@ h1 {display:flex;width:max-content;align-items:center;gap:.32em;font-size:2.06em
 .tools:has(#archive:not([hidden])) #speed {width:48px}
 .pill,.round {display:flex;align-items:center;justify-content:center;border-radius:50px}
 .pill {min-height:44px;font-size:15px;gap:10px;font-weight:700;padding:10px 20px}
-.pill i {background:#269d66;width:10px;height:10px;border-radius:50%;box-shadow:0 0 0 4px #269d6622}
 .round {width:52px;height:52px;font-size:20px}
 #pilot {width:186px;font-size:16px}
 #pilot[aria-pressed="true"] {background:#315c48;color:white;border:2px solid #caffdb}
@@ -58,6 +68,12 @@ svg {width:24px;stroke:currentColor;fill:var(--paper);stroke-width:2.2;stroke-li
 .stats div+div {border-left:1px solid #dcdacb}
 .stats span,.tiny {display:block;font-weight:700;color:#556564;font-size:.95em}
 .stats b {font-weight:800;letter-spacing:-.04em;font-size:1.73em}
+/* На планшете и компьютере видны оба счётчика проезда. */
+@media(max-width:639px),(max-height:539px){#vehicles {display:none}}
+@media(min-width:640px) and (max-width:1200px){
+  .stats:has(#vehicles) div {padding-inline:.6em}
+  .stats:has(#vehicles) small {display:block;margin-left:0}
+}
 .stats small {margin-left:.32em;font-size:.83em;font-weight:600}
 #clock {padding:12px 22px}
 #clock b {font-size:30px;font-variant-numeric:tabular-nums}
@@ -238,14 +254,8 @@ th:first-child,td:first-child {text-align:left}
   .tools:has(#archive:not([hidden])) {top:calc(var(--pad) + 3px);right:calc(var(--pad) + 6px)}
   .tools:has(#archive:not([hidden])) :is(#speed,#archive) {width:44px;height:44px;min-height:44px;box-shadow:none;background:#d6e4ec}
   #intro-footer #version {font-size:clamp(10px,2.85vw,12px);margin:0}
-  #intro-footer #auto {font-size:clamp(10px,3vw,12px)}
 }
-@media(orientation:landscape) and (max-width:820px) {
-  #auto {font-size:12px;padding:5px 12px;min-height:36px}
-}
-#intro-footer {display:flex;align-items:center;justify-content:space-between;gap:4px;margin-top:8px}
-#intro-footer #auto {min-height:0;box-shadow:none;background:none;border:0;padding:0 0 0 4px;gap:7px;color:#315c48}
-#intro-footer #auto i {width:7px;height:7px}
+#intro-footer {margin-top:8px}
 #version {margin:0 0 0 auto}
 @media(orientation:portrait) and (max-width:380px){
   #choose {grid-template-columns:1fr 16px}
@@ -433,6 +443,16 @@ summary {font-weight:750;cursor:pointer;padding:12px 0}
 .source {color:#004980;font-weight:650;display:inline-block;padding-block:10px}
 .direction {grid-template-rows:auto auto auto}
 .direction span {grid-row:span 3}
+.preview .direction::after {
+  content:"Нажми для пробы ↓";position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);
+  color:var(--ink);background:#ffda69;padding:5px 10px;border-radius:10px;
+  font-size:13px;white-space:nowrap;box-shadow:0 2px 6px #15273230;pointer-events:none
+}
+.preview.paired #vertical {bottom:auto;top:var(--preview-top)}
+.preview:not(.paired) #vertical::after {content:"Нажми для пробы ↑";bottom:auto;top:calc(100% + 10px)}
+@media(max-width:640px),(max-height:600px){
+  .preview .direction::after {font-size:11px;padding:4px 6px}
+}
 .direction em {font-style:normal;font-size:12px;font-weight:550;line-height:1.2}
 #event {display:block;max-width:185px;font-weight:700;color:#004980;font-size:14px;
   border-left:3px solid #0069c0;padding-left:7px;line-height:1.28;margin-top:3px}
@@ -499,8 +519,10 @@ summary {font-weight:750;cursor:pointer;padding:12px 0}
 #scenario-title,.clock-line {display:flex;align-items:center;gap:5px}
 #choose #chosen {font-weight:750}
 .cup {width:18px;height:18px;flex:none;stroke:#774510;stroke-width:1.75;stroke-linejoin:round;fill:none}
-#round-status {font-weight:650;color:#234965}
-#warmup {width:90px;min-height:44px;background:white;border:1px solid #acc1d0;border-radius:12px;padding:7px;cursor:text}
+#modal:has(#results:not([hidden])) #heading {text-wrap:balance;font-size:clamp(18px,4vw,26px)}
+#rates .bus-share {font-size:14px;color:#245640}
+#rates .bus-share input {accent-color:#347758}
+#rates .bus-share output {white-space:nowrap}
 @media(orientation:landscape) and (max-height:450px){#scenario-title {grid-row:1/3}}
 @media(max-width:470px){.tools:has(#pilot[hidden]):has(#pause:not([hidden])) :is(#speed,#pause){width:44px}}
 

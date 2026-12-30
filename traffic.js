@@ -45,6 +45,7 @@ const Traffic = (() => {
           pair.some(x=>!Number.isFinite(x) || (key==="reaction" ? x<0 : x<=0)) ||
           (key!=="cycle" && pair[1]<pair[0])) invalid(key);
     }
+    if(!validShares(config.customBusShares)) invalid("customBusShares (четыре доли от 0 до 1)");
     if(!Object.hasOwn(levelNames,config.defaultDetectorLevel)) invalid("defaultDetectorLevel");
     for(const id of Object.keys(levelNames)) {
       const range=config.detectorLevels?.[id];
@@ -132,14 +133,14 @@ const Traffic = (() => {
 
   // Доступность полос определяется заданным спросом до округления.
   // Например, на восток можно попасть с запада прямо, с севера налево или с юга направо.
-  function roadUse(rates,turns) {
+  function roadUse(rates,turns,busShares) {
     const roads=rates.map(rate=>({inbound:rate>0,outbound:false}));
     rates.forEach((rate,i)=>{
       if(!rate) return;
       const [right,left]=turns[i];
-      if(config.busShare>0 || right+left<100) roads[(i+2)%4].outbound=true;
-      if(config.busShare<1 && right>0) roads[(i+3)%4].outbound=true;
-      if(config.busShare<1 && left>0) roads[(i+1)%4].outbound=true;
+      if(busShares[i]>0 || right+left<100) roads[(i+2)%4].outbound=true;
+      if(busShares[i]<1 && right>0) roads[(i+3)%4].outbound=true;
+      if(busShares[i]<1 && left>0) roads[(i+1)%4].outbound=true;
     });
     return roads;
   }
@@ -199,9 +200,15 @@ const Traffic = (() => {
       color:arriving ? 1+Math.floor(random(p)*6) : p.slots[slot]};
   }
 
+  function validShares(values) {
+    return Array.isArray(values) && values.length===4 &&
+      values.every(v=>Number.isFinite(v) && v>=0 && v<=1);
+  }
+
   // Кадр заставки уже содержит очередь. Начальные машины также подчиняются
   // сигналам и правилам следования. Нулевой спрос оставляет подход пустым.
-  function create(rates = config.rates, turns = defaultTurns()) {
+  // busShares — доли среди всех ТС (0…1) слева, сверху, справа и снизу.
+  function create(rates = config.rates, turns = defaultTurns(), busShares = Array(4).fill(config.busShare)) {
     if (!Array.isArray(turns) || turns.length!==4 || turns.some(pair=>
       !Array.isArray(pair) || pair.length!==2 || pair.some(x=>!Number.isFinite(x)||x<0) || pair[0]+pair[1]>100)) {
       throw new Error("Для каждого из четырёх въездов укажите проценты направо и налево. Сумма не должна превышать 100%.");
@@ -211,15 +218,28 @@ const Traffic = (() => {
         rates.some(r => !Number.isFinite(r) || r < 0 || r > 1500)) {
       throw new Error("Укажите для каждого из четырёх въездов от 0 до 1500 ТС в час.");
     }
-    const roads=roadUse(rates,turns);
+    if(!validShares(busShares))
+      throw new Error("Укажите долю автобусов от 0 до 1 для каждого из четырёх въездов.");
+    const roads=roadUse(rates,turns,busShares);
     const lanes = rates.map((rate, i) => {
-      const lane = {rate, right:turns[i][0]/100, left:turns[i][1]/100, seed: config.seed + i * 314159, cars: [], outgoing: [], pending: [], next: 1 + i};
+      const lane = {rate, baseBusShare:busShares[i], busShare:busShares[i], right:turns[i][0]/100, left:turns[i][1]/100, seed: config.seed + i * 314159, cars: [], outgoing: [], pending: [], next: 1 + i};
       // Свой генератор порогов сохраняет порядок прибытия и доли поворотов.
       lane.drivers={seed:lane.seed+8713};
       if (!rate) return lane;
+      // Пороги для стартовых мест задают одинаковую расстановку при повторе.
+      // При штатных 5,2% виден один автобус слева. При 0% и 100% уже на
+      // заставке весь подход состоит только из выбранного типа транспорта.
+      const thresholds=[
+        [.78,.35,.92,.51,.05,.22,.64], [.88,.38,.63,.13],
+        [.7,.3,.1,.9,.5], [.63,.88,.13,.38]
+      ][i];
+      function initialVehicle(front,speed,turn) {
+        const bus=lane.busShare>=thresholds[lane.cars.length];
+        return vehicle(lane,front,speed,bus,bus ? 0 : turn);
+      }
       let p = -stop;
       for (let j = 0; j < [4, 0, 2, 0][i]; j++) {
-        const c = vehicle(lane, p, 0, false, route(lane,[0.95,0.65,0.38,0.82][j]));
+        const c = initialVehicle(p, 0, route(lane,[0.95,0.65,0.38,0.82][j]));
         lane.cars.push(c);
         p -= c.length + gap;
       }
@@ -230,12 +250,11 @@ const Traffic = (() => {
           const turn = pos>0 ? 0 : i===1 && pos===-stop-1.5 && lane.right ? 1 :
             i===3 && pos===-63 && lane.left ? -1 : route(lane,0.72);
           const speed=turn===1 ? config.rightSpeed : turn===-1 ? config.turnSpeed : 10;
-          lane.cars.push(vehicle(lane,pos,speed,false,turn));
+          lane.cars.push(initialVehicle(pos,speed,turn));
         }
       } else {
         for (const pos of [p - 12, p - 39, p - 58]) {
-          const bus=i===0 && pos===p-12 && config.busShare>0;
-          lane.cars.push(vehicle(lane,pos,9,bus,bus ? 0 : route(lane,0.58)));
+          lane.cars.push(initialVehicle(pos,9,route(lane,0.58)));
         }
       }
       return lane;
@@ -308,7 +327,12 @@ const Traffic = (() => {
   // Все графики записываем одним наблюдением. При укрупнении шага строки
   // удаляются целиком. В отчёте потери показываем с точностью до 0,1 пасс·мин.
   function observation(s,{queued,waiting,counts}) {
-    return {queued,waiting,counts,loss:Math.round(s.score.delay/6)/10,passed:s.score.passengers};
+    // Суммируем как в рейтинге. Каждый водитель учитывается один раз,
+    // в том числе в ожидающей за экраном машине. Первое наблюдение нулевое.
+    let drivers=s.ticks ? s.samples.finished.vehicleDelay : 0;
+    for(const c of activeVehicles(s)) drivers+=c.delay;
+    const peopleLoss=Math.round((s.score.delay+drivers+s.score.walkDelay)/6)/10;
+    return {queued,waiting,counts,peopleLoss,loss:Math.round(s.score.delay/6)/10,passed:s.score.passengers};
   }
 
   // Завершённые поездки уже накоплены. Для снимка добавляем оставшихся
@@ -338,7 +362,8 @@ const Traffic = (() => {
     if(s.ticks%Math.round(interval/dt)) rows.push(observation(s,snapshot));
     // Учитываем возраст сигналов на заставке и смену цвета точно на финише,
     // когда у нового интервала ещё нулевая длительность.
-    const trends={waiting:rows.map(r=>r.waiting),loss:rows.map(r=>r.loss),passed:rows.map(r=>r.passed),
+    const trends={peopleLoss:rows.map(r=>r.peopleLoss),
+      waiting:rows.map(r=>r.waiting),loss:rows.map(r=>r.loss),passed:rows.map(r=>r.passed),
       approaches:s.lanes.map((_,i)=>rows.map(r=>r.counts[i])),
       initialAge:s.samples.initialAge.slice(),lastLights:s.lights.map(light=>light.color)};
     const metrics={initial,arrived:s.score.passengers+active-initial,waiting,

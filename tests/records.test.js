@@ -70,7 +70,7 @@ test("Паузы обновляют одну запись, импорт боле
   assert.equal(load(store).list[0].assisted,300);
   db.merge([{...r,id:2,duration:7200,planned:0}]);
   assert.equal(load(store).list[0].duration,7200);
-  for(const bad of [{planned:1},{assisted:301},{difficulty:"?"}]){
+  for(const bad of [{planned:1},{assisted:301},{difficulty:"?"},{busShares:[0]},{busShares:[0,0,1.1,0]}]){
     assert.throws(()=>db.parse(JSON.stringify([{...r,...bad}])));
   }
 });
@@ -172,7 +172,7 @@ test("История переносит показатели и три граф�
   assert.deepEqual([...read().detectors.metrics.queue],side.metrics.queue);
   assert.deepEqual([...read().player.metrics.trends.passed],side.metrics.trends.passed);
   const trends=side.metrics.trends;
-  for(const data of [{loss:[]},{waiting:[1]},{passed:[0,0,0,-1]},{approaches:[]},
+  for(const data of [{loss:[]},{peopleLoss:[]},{peopleLoss:[0,1,2,1000]},{waiting:[1]},{passed:[0,0,0,-1]},{approaches:[]},
     {initialAge:[1]},{lastLights:["red","unknown"]}]){
     r.player={...side,metrics:{...side.metrics,trends:{...trends,...data}}};
     assert.throws(read);

@@ -25,6 +25,20 @@ test("Нулевые потоки на скриншоте и отсутстви�
   assert.deepEqual(T.volumes(0,[100,0],.1),{straight:0,right:0,left:0,buses:0});
 });
 
+test("Доля автобусов определяет состав въезда и доступные выезды даже при 100% поворотов",()=>{
+  const rates=[900,0,0,0],turns=Array(4).fill([100,0]);
+  for(const invalid of [[0,0,0],[0,0,0,1.1],[0,0,0,-1],[0,null,0,0]])
+    assert.throws(()=>T.create(rates,turns,invalid),/долю автобусов/);
+  for(const share of [0,1]){
+    const s=T.create(rates,turns,[share,0,0,0]);
+    assert.deepEqual(s.roads.map(r=>r.outbound),[false,false,!!share,!share]);
+    const valid=c=>c.bus===Boolean(share) && c.turn===(share ? 0 : 1);
+    assert.ok(s.lanes[0].cars.every(valid));
+    run(s,30);
+    assert.ok(s.lanes[0].cars.length>0 && s.lanes[0].cars.every(valid));
+  }
+});
+
 test("На свободной правой дуге центр машины движется со скоростью 10 м/с",()=>{
   const s=T.create([0,420,0,0]);
   const lane=s.lanes[1], car=lane.cars.find(c=>c.turn===1);

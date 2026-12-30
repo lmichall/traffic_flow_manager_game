@@ -62,6 +62,9 @@ def validate(r):
         raise ValueError("Некорректный ID браузера")
     if not isinstance(r.get("playerName", ""), str):
         raise ValueError("Некорректное имя игрока")
+    if "busShares" in r and (not isinstance(r["busShares"], list) or len(r["busShares"]) != 4 or
+                             not all(number(v) and v <= 1 for v in r["busShares"])):
+        raise ValueError("Нужны четыре доли автобусов от 0 до 1 в busShares")
     if not number(r.get("duration")) or not all(number(r.get(k, 0)) for k in ("planned", "assisted")):
         raise ValueError("Некорректная длительность")
     for key in ["player", "auto"] + (["detectors"] if "detectors" in r else []):
@@ -123,6 +126,8 @@ def validate(r):
             raise ValueError("Условия расходятся с кодом задания")
         if not isinstance(sig[-1], dict) or not r.get("sourceId"):
             raise ValueError("Нет модели или кода браузера")
+        if sig[-1].get("busShares") != r.get("busShares"):
+            raise ValueError("Доли автобусов расходятся с кодом задания")
         if sig[-1].get("detectorProfile") != profile:
             raise ValueError("Уровень детекторов расходится с кодом задания")
         if not isinstance(r.get("startedAt"), str) or not isinstance(r.get("completed"), bool):
@@ -233,7 +238,7 @@ def summarize(games, people, *, split_by_level=True, date_from=None, date_to=Non
             key = code(signature)
         else:
             original = key = code([mode, sc, r.get("rates"), r.get("turns"), duration,
-                                   r.get("gameVersion"), r.get("demoTicks"), profile])
+                                   r.get("gameVersion"), r.get("demoTicks"), profile, r.get("busShares")])
         began = datetime.fromtimestamp(r["id"]/1000, timezone.utc)
         if mode == "competition":
             began = datetime.fromisoformat(r["startedAt"]).astimezone(timezone.utc)
@@ -290,6 +295,8 @@ def summarize(games, people, *, split_by_level=True, date_from=None, date_to=Non
         row["Версия сценария"] = sc.get("version")
         row["Исходные потоки, ТС/ч"] = json.dumps(r.get("rates"))
         row["Повороты, %"] = json.dumps(r.get("turns"))
+        row["Автобусы, %"] = (json.dumps([round(100*v, 3) for v in r["busShares"]])
+                              if "busShares" in r else None)
         common = {k: row[k] for k in (TASK, DIVISION, LEVEL, NAME, PERSON, SOURCE, GAME)}
         for k, label in [("people", "Переходы"), ("rovers", "Переходы роверов"), ("buses", "Автобусы")]:
             row[label] = sum(v[k] for v in s["directions"]) if s.get("directions") else None
@@ -444,7 +451,7 @@ def export(folder, settings, data, flows, lights, people, errors, duplicates, ta
             "Номинации": prizes, "Все партии": data, "Участники": people,
             "Задания": data[[DIVISION, LEVEL, "Радиус, м", "Сценарий", TASK, "Исходное задание", "Режим", "Версия игры", "Версия автомата",
                           "План, с", "Подготовка, с", "Вариант", "Код сценария", "Версия сценария",
-                          "Исходные потоки, ТС/ч", "Повороты, %"]].drop_duplicates(),
+                          "Исходные потоки, ТС/ч", "Повороты, %", "Автобусы, %"]].drop_duplicates(),
             "Общественный транспорт": data[group+["Автобусы", "Пассажиры ОТ", "Задержка ОТ, с"]],
             "Пешеходы": data[group+["Переходы", "Ожидание пеш., с", "Пешеходы, чел·мин"]],
             "Роверы": data[group+["Переходы роверов", "Роверы, мин"]], "Направления": flows,

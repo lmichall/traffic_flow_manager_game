@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#a7c875">
   <title>Игра о городском движении</title>
-  <link rel="stylesheet" href="style.css?v=0.6.1">
-  <script defer src="settings.js?v=0.6.1"></script>
-  <script defer src="scenarios.js?v=0.6.1"></script>
-  <script defer src="traffic.js?v=0.6.1"></script>
-  <script defer src="city.js?v=0.6.1"></script>
-  <script defer src="records.js?v=0.6.1"></script>
-  <script defer src="results.js?v=0.6.1"></script>
-  <script defer src="game.js?v=0.6.1"></script>
+  <link rel="stylesheet" href="style.css?v=0.6.2">
+  <script defer src="settings.js?v=0.6.2"></script>
+  <script defer src="scenarios.js?v=0.6.2"></script>
+  <script defer src="traffic.js?v=0.6.2"></script>
+  <script defer src="city.js?v=0.6.2"></script>
+  <script defer src="records.js?v=0.6.2"></script>
+  <script defer src="results.js?v=0.6.2"></script>
+  <script defer src="game.js?v=0.6.2"></script>
 </head>
 <body>
   <canvas id="city" aria-label="Перекрёсток с четырьмя въездами. Состояние сигналов показано на кнопках направлений."></canvas>
@@ -22,8 +22,8 @@
       <p id="challenge"></p>
       <div class="intro-actions">
         <button class="primary" id="play"><span class="play" aria-hidden="true"></span>Попробовать</button>
-        <button id="info" aria-label="Об игре и условиях использования" title="Об игре и условиях использования">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.2"/></svg>
+        <button id="info" aria-label="Как играть и об игре" title="Как играть" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9 9a3 3 0 1 1 4.5 2.6Q12 12.4 12 14M12 17v.1"/></svg>
         </button>
       </div>
       <button id="choose" aria-haspopup="dialog"><span>Сценарий</span><strong id="scenario-title"><svg id="scenario-cup" class="cup" hidden role="img" aria-label="Соревновательный режим" viewBox="0 0 24 24"><path d="M7 5H2q0 8 7 8M17 5h5q0 8-7 8M12 15v5M7 21h10"/><path fill="#ffc652" d="M6 3h12q0 13-6 13T6 3Z"/></svg><span id="chosen"></span></strong></button>
@@ -37,7 +37,6 @@
       <small id="detector-count"></small>
     </div>
     <div class="tools">
-      <span class="pill" id="auto"><i></i> Автоуправление</span>
       <button id="archive" class="round" aria-label="История партий" title="История партий">
         <svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1 7M3 4v6h6M12 7v6l4 2"/></svg>
       </button>
@@ -56,6 +55,7 @@
       <div><span>В очереди</span><b id="queue"></b><small>ТС</small></div>
       <div><span>Ожидают</span><b id="waiting"></b><small>пасс.</small></div>
       <div><span>Проехало</span><b id="passed"></b><small>пасс.</small></div>
+      <div id="vehicles"><span>Проехало</span><b id="passed-cars"></b><small>ТС</small></div>
       <div id="loss" hidden><span>Потери</span><b id="delay"></b><small>пасс·мин</small></div>
     </section>
     <div id="hint" class="pill" hidden></div>
@@ -80,6 +80,21 @@
       <div id="choices"></div>
     </section>
     <section id="about" hidden>
+      <div class="guide">
+        <p>Помоги людям проехать и перейти перекрёсток с минимальными потерями времени.</p>
+        <h3>Как сменить сигнал</h3>
+        <p>Нажми на любую из двух цветных кнопок у перекрёстка. Одно направление закроется, второе получит зелёный.</p>
+        <div class="guide-signals">
+          <div class="example-open"><b>↔ Влево и вправо</b>Нажми, чтобы закрыть</div>
+          <div class="example-closed"><b>↕ Вверх и вниз</b>Нажми, чтобы открыть</div>
+        </div>
+        <p><strong>Зелёный</strong> разрешает движение, <strong>красный</strong> останавливает его. Если видишь <mark>Далее</mark>, запрос принят. Дождись смены сигнала.</p>
+        <h3>Кому дать зелёный</h3>
+        <p>На кнопке видна очередь с двух сторон. Учитывай и пассажиров. В одном автобусе их может быть больше, чем в целой веренице машин. Не забывай о людях у переходов.</p>
+        <h3>Как оценить результат</h3>
+        <p>В итогах сравни потери пассажиров с двумя автоматическими программами управления светофорами (по циклам и по детекторам). Чем меньше, тем лучше. Если 10 пассажиров ждут по 30 секунд, вместе они теряют 5 пасс·мин.</p>
+        <p>На заставке можно потренироваться. Таймер раунда запустится только после нажатия «Попробовать».</p>
+      </div>
       <p>Автор - Zheblienok Mikhail</p>
       <a class="source" href="https://github.com/lmichall/traffic_flow_manager_game" target="_blank" rel="noopener noreferrer">Репозиторий проекта на GitHub ↗</a>
       <details id="terms">
@@ -128,11 +143,7 @@ Zheblienok Mikhail (правообладатель) предоставляет �
       <label class="duration">Время раунда
         <select id="duration"><option value="120">2 минуты</option><option value="180" selected>3 минуты</option><option value="300">5 минут</option><option value="600">10 минут</option><option value="900">15 минут</option><option value="1800">30 минут</option><option value="0">Без ограничения</option></select>
       </label>
-      <label class="duration">Предварительное моделирование, с
-        <input id="warmup" type="number" min="0" max="300" step="1" value="0" required aria-describedby="warmup-help">
-      </label>
-      <p class="note" id="warmup-help">От 0 до 300 секунд до начала отсчёта. Например, за 75 секунд автомат подготовит очередь. При 0 в обычной игре продолжается заставка, в соревновании используется исходная расстановка.</p>
-      <p class="note">В скобках — примерно сколько легковых авто проедет за час при свободном движении. Раскройте въезд, чтобы изменить доли. Сначала уменьшается «Прямо», затем соседний поворот.</p>
+      <p class="note">Поток в ТС/ч уже включает автобусы. Они едут прямо. Раскройте въезд, чтобы настроить повороты легковых. В скобках — примерное число легковых в час.</p>
       <div id="rates"></div>
     </div>
     <div id="pause-actions" hidden>
@@ -144,7 +155,6 @@ Zheblienok Mikhail (правообладатель) предоставляет �
       <button id="replay" class="secondary" hidden>Сыграть заново этот эпизод</button>
     </div>
     <p id="replay-info" class="note" hidden></p>
-    <p id="round-status" class="note" hidden></p>
     <form id="record-form" hidden>
       <input id="player-name" type="text" aria-label="Имя игрока" placeholder="Имя игрока (необязательно)" autocomplete="off">
       <input id="record-name" type="text" aria-label="Название партии" placeholder="Название партии" autocomplete="off">
@@ -165,6 +175,7 @@ Zheblienok Mikhail (правообладатель) предоставляет �
             <option value="queue">Очередь, ТС</option>
             <option value="waiting">Очередь, пассажиры</option>
             <option value="loss">Потери, пасс·мин</option>
+            <option value="peopleLoss">Потери людей, чел·мин</option>
             <option value="passed">Проехало пассажиров</option>
             <optgroup label="Очередь по въездам, ТС">
               <option value="0">Слева, ТС</option>
@@ -203,6 +214,7 @@ Zheblienok Mikhail (правообладатель) предоставляет �
       <details id="definitions">
         <summary>Как считаются показатели</summary>
         <p>Потери накапливаются даже у тех, кто ещё ждёт за границей участка. В них входят остановки и движение медленнее свободной скорости. У проехавших учитываются только машины, которые полностью освободили узел.</p>
+        <p>Потери людей — это потери пассажиров и водителей плюс ожидание пешеходов. На каждое ТС приходится один водитель. Роверы учитываются отдельно. По умолчанию именно потери людей определяют место в рейтинге за задание.</p>
         <p>Спрос складывается из пассажиров на старте и новых прибытий. Обслуженная доля показывает, сколько из них уже проехало. Водители учитываются отдельно от пассажиров.</p>
         <p>В итоговых карточках сравниваются завершённые переходы пешеходов и роверов. Две зебры на одном маршруте дают два перехода. Время ожидания складывается для всех пешеходов и роверов, включая тех, кто ещё стоит у перехода. Разница показывает ваш результат за вычетом результата автомата.</p>
         <p>Средние включают участников с нулевой задержкой. У пешехода складывается ожидание на обеих зебрах, сам человек считается один раз с момента подхода к первому переходу.</p>

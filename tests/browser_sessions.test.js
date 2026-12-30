@@ -32,6 +32,13 @@ test("Пауза, сохранение, помощь автомата и час 
     await p.setViewportSize({width,height});
     await p.evaluate(()=>resize());
     assert.equal(await p.innerText("#play"),"Попробовать");
+    assert.ok(await p.evaluate(()=>{
+      previewControls(previewStart+3000);
+      const [a,b]=directions.map(button=>button.getBoundingClientRect());
+      const fits=[a,b].every(r=>r.width>0 && r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight);
+      previewControls(previewStart+11000);
+      return fits && (a.right<=b.left || b.bottom<=a.top);
+    }),"Обе учебные кнопки доступны при ширине "+width);
     if(width>height && height<500) {
       assert.ok(await p.evaluate(()=>$("play").scrollWidth<=$("play").clientWidth && $("play").offsetHeight>=44));
       await p.evaluate(()=>start(false));
@@ -49,7 +56,8 @@ test("Пауза, сохранение, помощь автомата и час 
       return card.bottom<innerHeight*.43 && card.width<360 &&
         $("play").offsetHeight>=44 && $("play").offsetHeight<=52;
     }),"Карточка не перекрывает левый въезд на широком экране");
-    assert.ok(await p.isVisible("#auto"));
+    assert.equal(await p.locator("#auto").count(),0);
+    assert.ok(await p.isHidden("#pilot"));
     assert.ok(await p.isVisible("#speed"));
     assert.ok(await p.evaluate(()=>{
       const box=id=>$(id).getBoundingClientRect();
@@ -104,6 +112,26 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.ok(await p.evaluate(()=>[...document.querySelectorAll("script[src],link[rel=stylesheet]")]
     .every(el=>new URL(el.src || el.href).searchParams.get("v")===gameVersion)));
   assert.equal(await p.evaluate(()=>duration),180);
+  assert.match(await text("version"),/Средний$/);
+  assert.ok(await p.isVisible("#vehicles"));
+  // Реальные секунды подсказок не меняются при ускорении заставки.
+  assert.ok(await p.evaluate(()=>{
+    for(const [ms,visible] of [[2999,false],[3000,true],[10999,true],[11000,false],
+        [19999,false],[20000,true],[28000,false],[37000,true]]) {
+      previewControls(previewStart+ms);
+      if($("controls").hidden===visible) return false;
+    }
+    return directions.every(button=>getComputedStyle(button,"::after").content.includes("Нажми для пробы"));
+  }));
+  await click("horizontal");
+  assert.ok(await p.evaluate(()=>mode==="demo" && state.request===0 && !Records.list.length));
+  await p.evaluate(()=>{for(let n=0;n<24;n++)window.nextFrame(last+250);});
+  assert.ok(await p.evaluate(()=>state.phase==="yellow" && !$("controls").hidden &&
+    directions.every(button=>getComputedStyle(button,"::after").display!=="none" &&
+      getComputedStyle(button,"::after").content.includes("Нажми для пробы"))));
+  await p.evaluate(()=>{for(let n=0;n<36;n++)window.nextFrame(last+250);});
+  assert.equal(await p.evaluate(()=>state.axis),0);
+  assert.equal(await text("passed-cars"),String(await p.evaluate(()=>state.score.cars)));
   assert.equal(await text("chosen"),"Обычный день · 3 мин");
   assert.equal(await text("intro p"),"Сможешь управлять движением?");
   for(const [id,question] of Object.entries({
@@ -139,6 +167,9 @@ test("Пауза, сохранение, помощь автомата и час 
   await click("close");
   // Авторство и полные условия должны читаться и при запуске без сервера.
   await click("info");
+  assert.equal(await text("heading"),"Как играть");
+  assert.match(await text("about"),/двумя автоматическими программами управления светофорами/);
+  assert.equal(await p.locator(".guide-signals div").count(),2);
   assert.deepEqual(await p.locator("#about > p").allTextContents(),["Автор - Zheblienok Mikhail"]);
   await p.locator("#terms summary").dispatchEvent("click");
   const license=require("node:fs").readFileSync(path.resolve(__dirname,"../LICENSE"),"utf8");
@@ -166,7 +197,7 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.ok(await p.locator('.signal-track i[data-light="red"] span').count());
   assert.equal(await p.locator('.signal-track i[data-light="yellow"] span').count(),0);
   const columns=[saved.player,saved.auto,saved.detectors];
-  for(const key of ["waiting","loss","passed","0","1","2","3","queue"]){
+  for(const key of ["waiting","loss","peopleLoss","passed","0","1","2","3","queue"]){
     await p.selectOption("#plot-metric",key);
     assert.equal(await text("plot-time"),"01:00");
     const expected=columns.map(({metrics:m})=>{
@@ -276,7 +307,7 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.equal((await records())[0].planned,0);
   const long=(await records())[0].player.metrics;
   assert.ok(long.queue.length<=1802 && long.interval>1);
-  for(const row of [long.trends.loss,long.trends.passed,long.trends.waiting,...long.trends.approaches])
+  for(const row of [long.trends.loss,long.trends.peopleLoss,long.trends.passed,long.trends.waiting,...long.trends.approaches])
     assert.equal(row.length,long.queue.length);
   assert.ok(long.queue.every((n,i)=>long.trends.approaches.reduce((sum,r)=>sum+r[i],0)===n));
   await startGame("120");
@@ -284,7 +315,7 @@ test("Пауза, сохранение, помощь автомата и час 
   await click("pause");
   await click("resume");
   await advance(120);
-  assert.match(await text("heading"),/Итоги партии/);
+  assert.match(await text("heading"),/Итоги партии.*Обычная игра/);
   assert.ok(await p.isVisible("#again"));
   assert.equal(await text("close"),"На стартовый экран");
   assert.ok(await p.evaluate(()=>["again","close"].every(id=>
@@ -302,7 +333,7 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.ok((await text("summary")).includes(version));
   assert.deepEqual(final[0].detectors,final[0].player);
   assert.deepEqual(await p.locator('#detector-extra .crossing-summary[data-change="0"]').allTextContents(),
-    ["Пешеходы сделали столько же переходов","Общее ожидание перехода одинаковое"]);
+    ["Ваши пешеходы сделали столько же переходов","У вас и у автомата общее ожидание перехода одинаковое"]);
   // Пешеходы и роверы учитываются вместе, знак ожидания обратен знаку переходов.
   await p.evaluate(()=>{
     const r=structuredClone(Records.list[0]);
@@ -319,9 +350,9 @@ test("Пауза, сохранение, помощь автомата и час 
     rows.map(r=>[r.textContent,r.dataset.change]));
   assert.equal(await p.locator(".verdicts table").count(),0);
   assert.deepEqual(await compare("cycle"),[
-    ["Пешеходы сделали на 3 перехода больше","1"],["Общее ожидание перехода на 1 мин короче","1"]]);
+    ["Ваши пешеходы сделали на 3 перехода больше","1"],["У вас общее ожидание перехода на 1 мин короче","1"]]);
   assert.deepEqual(await compare("detector"),[
-    ["Пешеходы сделали на 3 перехода меньше","-1"],["Общее ожидание перехода на 0,7 мин дольше","-1"]]);
+    ["Ваши пешеходы сделали на 3 перехода меньше","-1"],["У вас общее ожидание перехода на 0,7 мин дольше","-1"]]);
   await p.evaluate(()=>{
     const r=structuredClone(Records.list[0]);
     for(const side of [r.player,r.auto,r.detectors]){
@@ -392,6 +423,14 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.match(await p.locator(".signal-status").last().getAttribute("aria-label"),/Жёлтый · 0 с/);
   await p.locator("#plot-range").fill("0");
   assert.match(await p.locator(".signal-status").last().getAttribute("aria-label"),/Зелёный · 3 с/);
+  // Ранее итог можно было рассчитать, а динамика ещё не сохранялась.
+  await p.evaluate(()=>{
+    const old=structuredClone(Records.list[0]);
+    for(const side of [old.player,old.auto,old.detectors]) delete side.metrics.trends.peopleLoss;
+    displayResult(Records.parse(JSON.stringify([old]))[0]);
+  });
+  assert.ok(await p.isDisabled('#plot-metric option[value="peopleLoss"]'));
+  assert.match(await text("comparison"),/Потери людей, чел·мин/);
   // Запись прошлого выпуска не содержит второго сравнения.
   await p.evaluate(()=>{
     const old=structuredClone(Records.list[0]);
@@ -563,7 +602,16 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.ok(await p.isVisible("#scenario-cup"));
   await click("choose");
   await click("settings");
-  await p.fill("#warmup","75");
+  assert.equal(await p.locator("#warmup").count(),0);
+  const buses=p.locator("#rates .bus-share input");
+  assert.equal(await buses.count(),4);
+  const busValues=()=>buses.evaluateAll(inputs=>inputs.map(el=>Number(el.value)));
+  assert.deepEqual(await busValues(),[3,4,6,7]);
+  await buses.first().fill("100");
+  await click("defaults");
+  assert.deepEqual(await busValues(),[3,4,6,7]);
+  for(const [i,value] of ["0","100","10","25"].entries()) await buses.nth(i).fill(value);
+  assert.match(await p.locator("#rates summary small").nth(1).textContent(),/Автобусы ≈420 ТС.*Легковые ≈0 ТС/);
   await p.selectOption("#duration","120");
   await click("apply");
   const snapshot=()=>p.evaluate(()=>JSON.stringify([state.lanes,state.walkers,state.lights,state.foot]));
@@ -579,10 +627,23 @@ test("Пауза, сохранение, помощь автомата и час 
   const interim=(await records())[0];
   assert.equal(interim.gameMode,"competition");
   assert.equal(interim.completed,false);
-  assert.equal(interim.scenario.warmupSeconds,75);
+  assert.equal(interim.scenario.warmupSeconds,0);
+  assert.deepEqual(interim.busShares,[0,1,.1,.25]);
+  assert.deepEqual(JSON.parse(interim.competitionKey).at(-1).busShares,interim.busShares);
+  assert.ok(await p.evaluate(()=>[state,cyclic,adaptive].every(s=>
+    s.lanes[1].cars.length && s.lanes[1].cars.every(v=>v.bus && v.turn===0) &&
+    s.lanes[0].cars.every(v=>!v.bus))));
   await click("resume");
   await advance(113);
   const completed=(await records())[0];
+  assert.equal(await text("heading"),"Итоги партии · 02:00 · Соревнование");
+  assert.equal(await p.locator("#round-status").count(),0);
+  const totals=[completed.player,completed.auto,completed.detectors].map(s=>
+    ((s.delay+s.metrics.vehicleDelay+s.walkDelay)/60).toLocaleString("ru-RU",{maximumFractionDigits:1}));
+  await p.selectOption("#plot-metric","peopleLoss");
+  assert.deepEqual(await p.locator("#plot-legend b").allTextContents(),totals);
+  assert.deepEqual(await p.locator("#comparison tr").filter({hasText:"Потери людей, чел·мин"})
+    .locator("td").allTextContents(),["Потери людей, чел·мин",...totals]);
   assert.equal(completed.id,interim.id);
   assert.ok(completed.completed && completed.competitionKey);
   assert.equal(completed.assisted,0);
@@ -603,6 +664,8 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.ok(await p.evaluate(()=>stats(state).queued>=20));
   await advance(180);
   const jam=(await records())[0];
+  assert.equal(jam.scenario.warmupSeconds,90);
+  assert.deepEqual(jam.busShares,[.052,.052,.052,.052]);
   assert.ok(jam.detectors.queued<jam.player.metrics.queue[0]);
   assert.notEqual(jam.competitionKey,completed.competitionKey);
   await click("close");
@@ -617,7 +680,7 @@ test("Пауза, сохранение, помощь автомата и час 
   await click("discard");
   await click("choose");
   const level=id=>p.locator('input[name="detector-level"][value="'+id+'"]');
-  assert.ok(await level("hard").isChecked());
+  assert.ok(await level("medium").isChecked());
   assert.equal(await text("detector-levels legend"),"Уровень сложности Автомата по детекторам");
   assert.deepEqual(await p.locator("#level-options label").allTextContents(),["Лёгкий","Средний","Сложный"]);
   for(const id of ["hard","easy","medium"]) {
@@ -651,10 +714,12 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.match(await text("summary"),/Дальность детекторов — 50 м/);
   assert.doesNotMatch(await text("replay-info"),/50 м/);
   await click("replay");
+  assert.deepEqual(await p.evaluate(()=>state.lanes.map(l=>l.busShare)),savedLevel.busShares);
   await advance(10);
   await click("pause");
   assert.equal((await records())[0].competitionKey,savedLevel.competitionKey);
   await click("discard");
+  await p.reload();
   assert.match(await text("version"),/· Лёгкий$/);
   await click("play");
   await click("pilot");

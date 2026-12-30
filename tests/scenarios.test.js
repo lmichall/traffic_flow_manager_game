@@ -94,6 +94,8 @@ test("Временные изменения завершаются, маршру
   assert.equal(s.lanes[0].left,turns[0][1]/100);
   change("bus",15);
   assert.equal(s.lanes[1].busShare,.4);
+  change("bus",60);
+  assert.equal(s.lanes[1].busShare,T.config.busShare);
   change("train",60);
   assert.equal(s.foot.interval,.65);
   assert.equal(s.foot.side,1);
