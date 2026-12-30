@@ -3,6 +3,7 @@
 // находится в settings.js. Меняйте настройки самой игры только там.
 const settings = {
   title: "(Про)движение города",
+  showLabgradLogo: true,
   rememberPlayerByDefault: true,
   competitionModeByDefault: false,
   rates: [950,420,610,390],

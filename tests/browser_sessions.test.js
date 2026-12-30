@@ -36,7 +36,7 @@ test("Пауза, сохранение, помощь автомата и час 
       previewControls(previewStart+3000);
       const [a,b]=directions.map(button=>button.getBoundingClientRect());
       const fits=[a,b].every(r=>r.width>0 && r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight);
-      previewControls(previewStart+11000);
+      previewControls(previewStart+13000);
       return fits && (a.right<=b.left || b.bottom<=a.top);
     }),"Обе учебные кнопки доступны при ширине "+width);
     if(width>height && height<500) {
@@ -116,13 +116,34 @@ test("Пауза, сохранение, помощь автомата и час 
   assert.ok(await p.isVisible("#vehicles"));
   // Реальные секунды подсказок не меняются при ускорении заставки.
   assert.ok(await p.evaluate(()=>{
-    for(const [ms,visible] of [[2999,false],[3000,true],[10999,true],[11000,false],
-        [19999,false],[20000,true],[28000,false],[37000,true]]) {
+    for(const [ms,visible] of [[2999,false],[3000,true],[12999,true],[13000,false],
+        [22999,false],[23000,true],[33000,false],[43000,true]]) {
       previewControls(previewStart+ms);
       if($("controls").hidden===visible) return false;
     }
     return directions.every(button=>getComputedStyle(button,"::after").content.includes("Нажми для пробы"));
   }));
+  // Нажатие перед самым исчезновением. Ждём фактической смены сигнала,
+  // затем две секунды видим результат и только потом отсчитываем перерыв.
+  assert.ok(await p.evaluate(()=>{
+    home();
+    let now=previewStart+12900;
+    previewControls(now);
+    $("horizontal").click();
+    for(let i=0;i<80 && state.axis!==0;i++) {
+      for(let j=0;j<5;j++) tick(state,"normal");
+      now+=250;
+      previewControls(now);
+      refresh();
+      if($("controls").hidden) return false;
+    }
+    if(state.phase!=="green" || $("horizontal").dataset.state!=="open") return false;
+    return [[1999,true],[2000,false],[11999,false],[12000,true]].every(([ms,visible])=>{
+      previewControls(now+ms);
+      return $("controls").hidden!==visible;
+    });
+  }),"Подсказки остаются до нового зелёного и ещё две секунды");
+  await p.evaluate(()=>{home();previewControls(previewStart+3000);});
   await click("horizontal");
   assert.ok(await p.evaluate(()=>mode==="demo" && state.request===0 && !Records.list.length));
   await p.evaluate(()=>{for(let n=0;n<24;n++)window.nextFrame(last+250);});

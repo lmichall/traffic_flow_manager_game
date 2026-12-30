@@ -22,10 +22,9 @@
 !/requirements.txt
 !/rating_report.py
 
-# Ресурсы игры и иллюстрации, используемые в документации
+# Иллюстрации, используемые в документации
 !/img/
 /img/*
-!/img/labgrad_mark.svg
 !/img/archive_results.png
 !/img/car_bodies.png
 !/img/left_turn_wait.png

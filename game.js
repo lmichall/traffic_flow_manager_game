@@ -9,10 +9,10 @@ const gameVersion=new URL(document.currentScript.src).searchParams.get("v");
 // Время показа сообщения и стрелок на карте в реальных секундах.
 const eventSeconds=5;
 // Подсказки на заставке в реальных секундах, независимо от скорости игры.
-// first — до первого показа, visible — длительность, gap — пауза.
-// Пауза перед первым показом однократная. Затем восемь секунд показываем
-// кнопки и девять секунд скрываем. Показы начинаются на 3-й, 20-й, 37-й секунде.
-const previewTiming={first:3,visible:8,gap:9};
+// first — ожидание до первого показа, visible — обычный показ, gap — перерыв.
+// afterGreen — сколько минимум показывать результат после нажатия и смены сигнала.
+// Все значения положительные. Без нажатий показы начинаются на 3-й, 23-й, 43-й секунде.
+const previewTiming={first:3,visible:10,gap:10,afterGreen:2};
 const speeds = [1, 2, 5]; // Доступные множители игрового времени.
 // Интервал сохранения в игровых секундах, целое число больше нуля.
 // 10 чаще обновляет историю, 60 уменьшает число записей в хранилище.
@@ -58,6 +58,7 @@ try {
   if(saved!==null) competition=saved==="true";
 } catch { /* При недоступном хранилище выбор действует в этой вкладке. */ }
 let ranked=false, warmup=0, demoTicks=0, previewStart=performance.now(), roundInfo;
+let previewEnd=0, previewTarget=null;
 let pauseStart=null, pauseSeconds=0, pauseCount=0, maxSpeed=1, commands=[];
 const regularHelp=$("instructions").textContent;
 function rangeText(profile) {
@@ -188,9 +189,21 @@ function fitPreview() {
   }
 }
 function previewControls(now) {
-  const {first,visible,gap}=previewTiming;
-  const age=(now-previewStart)/1000-first;
-  const show=age>=0 && age%(visible+gap)<visible;
+  const {first,visible,gap,afterGreen}=previewTiming;
+  // Не сдвигаем previewStart — он нужен для истории партии. Ждём и минимальный
+  // зелёный, и жёлтый, и освобождение перекрёстка, сколько бы они ни заняли.
+  if(previewTarget!==null && state.phase==="green" && state.axis===previewTarget) {
+    previewEnd=Math.max(previewEnd,now+afterGreen*1000);
+    previewTarget=null;
+  }
+  // Отсчитываем перерыв от конца продлённого показа. После долгого отсутствия
+  // во вкладке сразу пропускаем все уже закончившиеся интервалы.
+  const next=previewEnd+gap*1000;
+  if(previewTarget===null && now>=next) {
+    const period=(visible+gap)*1000;
+    previewEnd+=period*(1+Math.floor((now-next)/period));
+  }
+  const show=previewTarget!==null || (now>=previewStart+first*1000 && now<previewEnd);
   if($("controls").hidden===show) {
     $("controls").hidden=!show;
     if(show) {refresh();fitPreview();}
@@ -237,6 +250,8 @@ function refresh() {
 
 function layout() {
   const demo = mode === "demo";
+  previewTarget=null;
+  previewEnd=previewStart+(previewTiming.first+previewTiming.visible)*1000;
   $("controls").classList.remove("paired");
   $("controls").classList.toggle("preview",demo);
   for(const button of directions) button.hidden=false;
@@ -264,7 +279,7 @@ function layout() {
 // Сравниваем только одинаковые условия. Сохраняем их точно, без округления
 // и без настроек внешнего вида. Короткий код для таблиц вычисляет блокнот.
 function taskKey(detectorProfile) {
-  const {title,rememberPlayerByDefault,competitionModeByDefault,defaultDetectorLevel,
+  const {title,showLabgradLogo,rememberPlayerByDefault,competitionModeByDefault,defaultDetectorLevel,
     detectorLevels,easyEarlySwitch,mediumRatio,busPriority,busyGreen,busShare,customBusShares,...model}=config;
   model.detectorProfile=detectorProfile;
   model.busShares=busShares;
@@ -748,6 +763,8 @@ $("pilot").onclick=()=>{setPilot(!pilot);refresh();};
 directions.forEach((button,axis)=>button.onclick = ()=>{
   if(mode==="demo" && !$("controls").hidden && !modal.open) {
     select(state,axis);
+    // Нажатие на зелёную кнопку открывает противоположное направление.
+    previewTarget=state.request;
   } else if (mode === "play") {
     setPilot(false);
     commands.push([state.ticks,axis]);

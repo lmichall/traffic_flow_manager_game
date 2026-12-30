@@ -25,4 +25,4 @@
 
 ## Файлы сайта
 
-Для GitHub Pages публикуй из отдельной подготовленной папки только файлы игры. Сейчас это `index.html`, `style.css`, `settings.js`, `scenarios.js`, `traffic.js`, `city.js`, `game.js`, `records.js`, `results.js` и `img/labgrad_mark.svg`. При изменении зависимостей обнови этот список и проверь запуск из чистой папки.
+Для GitHub Pages публикуй из отдельной подготовленной папки только файлы игры. Сейчас это `index.html`, `style.css`, `settings.js`, `scenarios.js`, `traffic.js`, `city.js`, `game.js`, `records.js` и `results.js`. При изменении зависимостей обнови этот список и проверь запуск из чистой папки.
